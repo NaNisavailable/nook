@@ -226,38 +226,50 @@ func (s *Server) renderIndexHTML(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 
+	bootstrapJSON := safeInlineJSON(s.buildBootstrapPayload(r))
+
 	var script bytes.Buffer
 	script.WriteString("<script>window.__BOOTSTRAP__=")
-	script.Write(safeInlineJSON(s.buildBootstrapPayload(r)))
+	script.Write(bootstrapJSON)
 	script.WriteString(";window.__TELEMETRY__=")
 	script.Write(safeInlineJSON(s.buildTelemetryPayload()))
 	script.WriteString(";</script>")
 
 	out := bytes.Replace(raw, []byte("<!--__INLINE_DATA__-->"), script.Bytes(), 1)
 
-	// ETag is a hash of the full body (including inline telemetry), so it
-	// changes whenever the data changes and a 304 can never serve stale data.
-	sum := sha256.Sum256(out)
-	etag := `"` + hex.EncodeToString(sum[:16]) + `"`
+	// Weak ETag over template + bootstrap only. Inline telemetry changes
+	// every second, so hashing the full body made 304 unreachable. Telemetry
+	// is first-paint seed data: the client refetches /api/telemetry on load,
+	// so a 304 serving seconds-old metrics self-corrects within one RTT.
+	// Config/template/host changes still change the ETag and force a 200.
+	h := sha256.New()
+	h.Write(raw)
+	h.Write(bootstrapJSON)
+	etag := `W/"` + hex.EncodeToString(h.Sum(nil)[:16]) + `"`
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("ETag", etag)
 	w.Header().Add("Vary", "Accept-Encoding, Cookie")
 
-	if match := r.Header.Get("If-None-Match"); match == etag || match == "*" {
+	if match := r.Header.Get("If-None-Match"); match == "*" ||
+		strings.TrimPrefix(match, "W/") == strings.TrimPrefix(etag, "W/") {
 		w.WriteHeader(http.StatusNotModified)
 		return true
 	}
 
 	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		// Gzip cache is keyed by full-body hash (telemetry included), unlike
+		// the weak ETag above, so cached bytes are never stale.
+		bodySum := sha256.Sum256(out)
+		bodyKey := hex.EncodeToString(bodySum[:16])
 		s.renderMu.Lock()
-		if s.renderETag != etag {
+		if s.renderETag != bodyKey {
 			var buf bytes.Buffer
 			gz, _ := gzip.NewWriterLevel(&buf, gzip.DefaultCompression)
 			_, _ = gz.Write(out)
 			_ = gz.Close()
-			s.renderETag = etag
+			s.renderETag = bodyKey
 			s.renderGzip = buf.Bytes()
 		}
 		body := s.renderGzip

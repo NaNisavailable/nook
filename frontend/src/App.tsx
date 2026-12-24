@@ -163,7 +163,9 @@ export function App() {
     };
   }, []);
 
-  // Poll live telemetry (host + docker + komari); skip t=0 fetch if inlined
+  // Poll live telemetry (host + docker + komari). Inlined telemetry is only
+  // first-paint seed data (it may come from a 304-cached HTML), so always
+  // refetch immediately on load.
   useEffect(() => {
     let active = true;
     const poll = async () => {
@@ -177,9 +179,7 @@ export function App() {
       }
     };
     pollTelemetryRef.current = poll;
-    if (!window.__TELEMETRY__) {
-      poll();
-    }
+    poll();
     const id = window.setInterval(() => {
       if (!document.hidden) poll();
     }, 4000);

@@ -24,7 +24,7 @@ function parsePct(pctStr?: string): number {
   return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0;
 }
 
-function ServiceIcon({ src, name }: { src?: string; name: string }) {
+function ServiceIcon({ src, name, eager }: { src?: string; name: string; eager?: boolean }) {
   if (!src) {
     return (
       <span className="service-icon-box">
@@ -37,7 +37,8 @@ function ServiceIcon({ src, name }: { src?: string; name: string }) {
       <img
         src={src}
         alt={name}
-        loading="lazy"
+        loading={eager ? 'eager' : 'lazy'}
+        fetchPriority={eager ? 'high' : undefined}
         onError={(e) => {
           (e.currentTarget as HTMLImageElement).style.visibility = 'hidden';
         }}
@@ -73,8 +74,10 @@ function VpsNodeCard({
   node,
   mode,
   openInNewTab,
+  eager,
 }: {
   item: ServiceItem;
+  eager?: boolean;
   node?: KomariNodeEntry;
   mode: NetworkMode;
   openInNewTab: boolean;
@@ -94,7 +97,15 @@ function VpsNodeCard({
     >
       <div className="vps-top">
         <div className="vps-id">
-          {item.icon && <img src={item.icon} alt="" className="vps-flag" loading="lazy" />}
+          {item.icon && (
+            <img
+              src={item.icon}
+              alt=""
+              className="vps-flag"
+              loading={eager ? 'eager' : 'lazy'}
+              fetchPriority={eager ? 'high' : undefined}
+            />
+          )}
           <span className="vps-name">{item.name}</span>
         </div>
         <span className="service-meta">
@@ -141,6 +152,8 @@ export function ServiceGrid({
   return (
     <div className="groups-stack">
       {groups.map((grp, idx) => {
+        // First expanded group is above the fold: its icons load eagerly.
+        const eagerGroup = idx === groups.findIndex((g) => !collapsed[g.name]);
         const colClass =
           grp.columns && grp.columns >= 2 && grp.columns <= 6
             ? `cols-${grp.columns}`
@@ -169,8 +182,9 @@ export function ServiceGrid({
             {!isCollapsed &&
               (grp.layout === 'vps' ? (
                 <div className={`service-grid vps-grid ${colClass || 'cols-5'}`}>
-                  {grp.items.map((item) => (
+                  {grp.items.map((item, itemIdx) => (
                     <VpsNodeCard
+                      eager={eagerGroup && itemIdx < 24}
                       key={item.name}
                       item={item}
                       node={item.komari_key ? komariNodes[item.komari_key] : undefined}
@@ -181,7 +195,7 @@ export function ServiceGrid({
                 </div>
               ) : (
                 <div className={`service-grid ${colClass}`}>
-                  {grp.items.map((item) => {
+                  {grp.items.map((item, itemIdx) => {
                     const { url, usedMode, isFallback } = resolveServiceUrl(item, mode);
                     const container = item.container
                       ? containersByName.get(item.container.toLowerCase())
@@ -198,7 +212,7 @@ export function ServiceGrid({
                         data-tooltip={item.name}
                         title={`${item.name}${item.description ? ` — ${item.description}` : ''} (${formatShortHost(url)})`}
                       >
-                        <ServiceIcon src={item.icon} name={item.name} />
+                        <ServiceIcon src={item.icon} name={item.name} eager={eagerGroup && itemIdx < 24} />
                         <div className="service-body">
                           <div className="service-title-row">
                             <span className="service-title">{item.name}</span>
