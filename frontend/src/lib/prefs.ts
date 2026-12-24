@@ -1,4 +1,5 @@
 export interface UiPrefs {
+  siteName: string;
   showTitle: boolean;
   showDescription: boolean;
   showHostStats: boolean;
@@ -15,6 +16,7 @@ const LEGACY_COLLAPSED_KEY = 'homelab-dash-collapsed';
 export const DEFAULT_SCENIC_WALLPAPER = '/wallpapers/auckland-sunny.webp';
 
 export const DEFAULT_PREFS: UiPrefs = {
+  siteName: '',
   showTitle: true,
   showDescription: true,
   showHostStats: true,
@@ -32,6 +34,7 @@ export function readPrefs(): UiPrefs {
     if (!raw) return DEFAULT_PREFS;
     const parsed = JSON.parse(raw) as Partial<UiPrefs>;
     return {
+      siteName: typeof parsed.siteName === 'string' ? parsed.siteName.slice(0, 40) : '',
       showTitle: typeof parsed.showTitle === 'boolean' ? parsed.showTitle : true,
       showDescription:
         typeof parsed.showDescription === 'boolean' ? parsed.showDescription : true,

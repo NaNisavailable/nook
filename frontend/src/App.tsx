@@ -83,6 +83,8 @@ export function App() {
   const [manualMode, setManualMode] = useState<NetworkMode | null>(() => readModeOverride());
   const [prefs, setPrefs] = useState<UiPrefs>(() => readPrefs());
   const [collapsed, setCollapsed] = useState<CollapsedMap>(() => readCollapsed());
+  const siteName = prefs.siteName.trim() || bootstrap?.config.title || 'Nook';
+  useEffect(() => { document.title = siteName; }, [siteName]);
   const [dockerOpen, setDockerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsMounted, setSettingsMounted] = useState(false);
@@ -126,7 +128,7 @@ export function App() {
   useEffect(() => {
     const initial = window.__BOOTSTRAP__;
     if (initial) {
-      if (initial.config.title) document.title = initial.config.title;
+      if (!readPrefs().siteName.trim() && initial.config.title) document.title = initial.config.title;
       try {
         if (!localStorage.getItem(THEME_STORAGE_KEY) && initial.config.default_theme) {
           applyTheme(normalizeTheme(initial.config.default_theme));
@@ -145,7 +147,7 @@ export function App() {
         const data = (await res.json()) as BootstrapResponse;
         if (!active) return;
         setBootstrap(data);
-        if (data.config.title) document.title = data.config.title;
+        if (!readPrefs().siteName.trim() && data.config.title) document.title = data.config.title;
         try {
           if (!localStorage.getItem(THEME_STORAGE_KEY) && data.config.default_theme) {
             applyTheme(normalizeTheme(data.config.default_theme));
@@ -448,7 +450,7 @@ export function App() {
               <div className="topbar-left">
                 <span className="sidebar-page-title">
                   <img src="/nook-logo.webp" alt="Nook" className="brand-logo" />
-                  <span>{bootstrap?.config.title || 'Nook'}</span>
+                  <span>{siteName}</span>
                 </span>
               </div>
               {topbarRightNode}
@@ -464,7 +466,7 @@ export function App() {
             <div className="topbar-left">
               <div className="pill glass-surface time-pill">
                 <img src="/nook-logo.webp" alt="Nook" className="brand-logo" />
-                <span className="brand-name">{bootstrap?.config.title || 'Nook'}</span>
+                <span className="brand-name">{siteName}</span>
                 <span className="host-pill-divider" />
                 <span className="time-pill-clock mono">{time}</span>
                 <span className="host-pill-divider" />

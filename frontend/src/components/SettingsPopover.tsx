@@ -228,6 +228,18 @@ export function SettingsPopover({
           <div className="settings-section">
             <div className="theme-popover-title">界面显示</div>
 
+            <div className="wp-url-row">
+              <input
+                className="wp-url-input"
+                type="text"
+                value={prefs.siteName}
+                maxLength={40}
+                placeholder="站点名字（留空用配置标题）"
+                aria-label="站点名字"
+                onChange={(e) => onPrefsChange({ ...prefs, siteName: e.target.value })}
+              />
+            </div>
+
             <button
               type="button"
               role="switch"

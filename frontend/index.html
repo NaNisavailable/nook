@@ -30,6 +30,9 @@
           var rawPrefs = localStorage.getItem('nook-prefs') || localStorage.getItem('homelab-dash-prefs');
           if (rawPrefs) {
             var prefs = JSON.parse(rawPrefs);
+            if (prefs && typeof prefs.siteName === 'string' && prefs.siteName.trim()) {
+              document.title = prefs.siteName.trim();
+            }
             if (prefs && prefs.showTitle === false) {
               document.documentElement.setAttribute('data-hide-title', '1');
             }
