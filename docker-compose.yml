@@ -9,6 +9,8 @@ services:
       - TZ=Asia/Shanghai
       - PORT=8080
       - CONFIG_DIR=/config
+      # 可选：设置后启用访问 Key 鉴权（未设置则无鉴权）
+      # - NOOK_AUTH_KEY=change-me-to-a-long-random-key
       - KOMARI_API_KEY=${KOMARI_API_KEY:-}
     volumes:
       - ./config:/config

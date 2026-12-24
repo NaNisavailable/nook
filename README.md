@@ -103,6 +103,7 @@ services:
       - TZ=Asia/Shanghai
       - PORT=8080
       - CONFIG_DIR=/config
+      # - NOOK_AUTH_KEY=change-me-to-a-long-random-key # 可选：启用访问 Key 鉴权
       - KOMARI_API_KEY=${KOMARI_API_KEY:-}
     volumes:
       - /volume1/ssd_new/docker/nook/config:/config
@@ -153,6 +154,21 @@ PORT=8080 CONFIG_DIR=./config ./nook
 - `network.lan_hosts` / `network.remote_hosts`：自动识别局域网 / 远程访问的域名或网段规则（支持 `*` 前/后缀通配）
 - `host.label` / `host.disk_path` / `host.poll_interval_seconds`：主机状态显示名称、磁盘路径与轮询间隔
 - `docker.enabled` / `docker.socket` / `docker.poll_interval_seconds`：Docker 监控开关与 Socket 路径
+
+### 访问鉴权（可选）
+
+在环境变量中设置 `NOOK_AUTH_KEY` 后启用鉴权；**不设置则保持无鉴权**，与旧版本行为一致。
+
+```yaml
+    environment:
+      - NOOK_AUTH_KEY=请换成一串足够长的随机字符
+```
+
+- 启用后，未登录访问只会看到一个极轻的验证页（不加载 App、不内联任何服务数据）；输入 Key 后可选择保持登录 1 天 / 7 天（默认）/ 30 天 / 永久。
+- 登录态是 HttpOnly 签名 Cookie，服务端只做本地 HMAC 校验，不查存储，已登录首屏速度不受影响。
+- 所有 API（含 Docker 停止 / 重启）与图标、自定义壁纸目录都要求登录；静态 JS/CSS 资源放行（不含用户数据）。
+- 退出登录在页面「设置 → 账户」里。改掉或删除 `NOOK_AUTH_KEY` 并重启容器即可更换 Key（旧 Cookie 随之失效）或关闭鉴权。
+- 连续输错 5 次会限速 10 分钟。注意：局域网 HTTP 下 Cookie 不带 Secure 标志，如需公网访问请放在 HTTPS 反向代理之后。
 
 ### 2. 服务配置 `config/services.yaml`
 

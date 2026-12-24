@@ -1313,6 +1313,7 @@ main {
   width: 320px;
   max-height: calc(100dvh - 80px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--surface-elevated);
   border: 1px solid var(--border);
   border-radius: 16px;
@@ -2136,6 +2137,7 @@ main {
 .drawer-body {
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0.85rem 1.25rem 1.5rem;
   display: flex;
   flex-direction: column;
@@ -2214,4 +2216,43 @@ main {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+.container-actions {
+  display: flex;
+  gap: 0.4rem;
+  margin-top: 0.45rem;
+}
+
+.container-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border: 1px solid var(--border);
+  background: transparent;
+  border-radius: var(--radius-pill);
+  padding: 0.22rem 0.65rem;
+  font-size: 0.74rem;
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+
+.container-action-btn:hover:not(:disabled) {
+  background: var(--surface-hover, var(--surface-elevated));
+  color: var(--ink-1);
+}
+
+.container-action-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.drawer-action-error {
+  margin: 0.7rem 1.25rem 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 0.78rem;
+  color: var(--status-err, #dc2626);
 }

@@ -11,23 +11,49 @@ import (
 
 var gzipPool = sync.Pool{
 	New: func() any {
-		w, _ := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
+		w, _ := gzip.NewWriterLevel(io.Discard, gzip.DefaultCompression)
 		return w
 	},
 }
 
 type gzipResponseWriter struct {
-	io.Writer
+	gz      *gzip.Writer
+	status  int
+	wrote   bool
+	gzipped bool
 	http.ResponseWriter
 }
 
 func (g *gzipResponseWriter) WriteHeader(code int) {
-	g.Header().Del("Content-Length")
-	g.ResponseWriter.WriteHeader(code)
+	g.status = code
+	if code == http.StatusNotModified || code == http.StatusNoContent {
+		// Bodyless responses must not carry a gzip body.
+		g.wrote = true
+		g.ResponseWriter.WriteHeader(code)
+	}
 }
 
 func (g *gzipResponseWriter) Write(b []byte) (int, error) {
-	return g.Writer.Write(b)
+	if !g.wrote {
+		g.wrote = true
+		if g.Header().Get("Content-Encoding") != "" {
+			// Handler already encoded the body (e.g. cached index gzip).
+			if g.status != 0 {
+				g.ResponseWriter.WriteHeader(g.status)
+			}
+			return g.ResponseWriter.Write(b)
+		}
+		g.gzipped = true
+		g.Header().Del("Content-Length")
+		g.Header().Set("Content-Encoding", "gzip")
+		if g.status != 0 {
+			g.ResponseWriter.WriteHeader(g.status)
+		}
+	}
+	if !g.gzipped {
+		return g.ResponseWriter.Write(b)
+	}
+	return g.gz.Write(b)
 }
 
 func shouldSkipGzip(urlPath string) bool {
@@ -50,13 +76,15 @@ func gzipMiddleware(next http.Handler) http.Handler {
 
 		gz := gzipPool.Get().(*gzip.Writer)
 		gz.Reset(w)
+		grw := &gzipResponseWriter{gz: gz, ResponseWriter: w}
 		defer func() {
-			_ = gz.Close()
+			if grw.gzipped {
+				_ = gz.Close()
+			}
 			gzipPool.Put(gz)
 		}()
 
 		w.Header().Add("Vary", "Accept-Encoding")
-		w.Header().Set("Content-Encoding", "gzip")
-		next.ServeHTTP(&gzipResponseWriter{Writer: gz, ResponseWriter: w}, r)
+		next.ServeHTTP(grw, r)
 	})
 }

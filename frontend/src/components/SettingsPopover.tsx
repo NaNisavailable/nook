@@ -23,6 +23,7 @@ interface SettingsPopoverProps {
   detectedMode: NetworkMode;
   isManualMode: boolean;
   onNetworkModeChange: (mode: NetworkMode) => void;
+  authEnabled?: boolean;
 }
 
 function ThemeWireframe({ id }: { id: WireframeId }) {
@@ -152,6 +153,7 @@ export function SettingsPopover({
   detectedMode,
   isManualMode,
   onNetworkModeChange,
+  authEnabled,
 }: SettingsPopoverProps) {
   const [urlDraft, setUrlDraft] = useState(prefs.scenicWallpaper);
   const [komariOpen, setKomariOpen] = useState(false);
@@ -434,6 +436,25 @@ export function SettingsPopover({
                     </button>
                   </div>
                 </div>
+              </div>
+            </>
+          )}
+
+          {authEnabled && (
+            <>
+              <div className="settings-divider" />
+              <div className="settings-section">
+                <div className="theme-popover-title">账户</div>
+                <button
+                  type="button"
+                  className="komari-save-btn"
+                  onClick={async () => {
+                    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+                    window.location.reload();
+                  }}
+                >
+                  退出登录
+                </button>
               </div>
             </>
           )}

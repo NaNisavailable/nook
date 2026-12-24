@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -38,6 +41,7 @@ type Poller struct {
 	socketPath string
 	interval   time.Duration
 	client     *http.Client
+	collectMu  sync.Mutex
 	mu         sync.RWMutex
 	snapshot   Snapshot
 }
@@ -118,7 +122,53 @@ type dockerStatsRaw struct {
 	} `json:"memory_stats"`
 }
 
+var containerIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
+
+// Action runs a lifecycle action ("stop" or "restart") on a container via
+// the Docker socket API, then refreshes the snapshot.
+func (p *Poller) Action(ctx context.Context, id, action string) error {
+	if !p.enabled {
+		return fmt.Errorf("docker monitoring is disabled")
+	}
+	if action != "stop" && action != "restart" {
+		return fmt.Errorf("unsupported action %q", action)
+	}
+	if !containerIDPattern.MatchString(id) {
+		return fmt.Errorf("invalid container id")
+	}
+	// Stop/restart can take up to the grace period; the poll client's 2s
+	// timeout is too short, so use a dedicated client for actions.
+	client := &http.Client{Transport: p.client.Transport, Timeout: 30 * time.Second}
+	endpoint := "http://docker/containers/" + url.PathEscape(id) + "/" + action + "?t=10"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	// 204 = done, 304 = already in the requested state.
+	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusNotModified {
+		var apiErr struct {
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(body, &apiErr) == nil && apiErr.Message != "" {
+			return fmt.Errorf("docker api status %d: %s", resp.StatusCode, apiErr.Message)
+		}
+		return fmt.Errorf("docker api status %d", resp.StatusCode)
+	}
+	refreshCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	p.collect(refreshCtx)
+	return nil
+}
+
 func (p *Poller) collect(ctx context.Context) {
+	p.collectMu.Lock()
+	defer p.collectMu.Unlock()
 	if _, err := os.Stat(p.socketPath); err != nil {
 		p.setSnapshot(Snapshot{
 			Available:  false,

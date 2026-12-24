@@ -70,6 +70,7 @@ export interface BootstrapResponse {
   detected_mode: NetworkMode;
   request_host: string;
   config_version: number;
+  auth_enabled?: boolean;
 }
 
 export interface HostStats {

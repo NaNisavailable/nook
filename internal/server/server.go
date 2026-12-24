@@ -2,6 +2,9 @@ package server
 
 import (
 	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io/fs"
 	"net/http"
@@ -9,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"nook/internal/config"
@@ -24,16 +28,29 @@ type Server struct {
 	docker    *docker.Poller
 	komari    *komari.Poller
 	staticFS  fs.FS
+	authKey   string
 	startedAt time.Time
+
+	// index.html template is embedded and immutable for the process lifetime.
+	indexOnce sync.Once
+	indexRaw  []byte
+	indexErr  error
+
+	// Last rendered index response, keyed by its content ETag, so repeat
+	// requests with identical inline data skip re-compression.
+	renderMu   sync.Mutex
+	renderETag string
+	renderGzip []byte
 }
 
-func New(store *config.Store, h *host.Poller, d *docker.Poller, k *komari.Poller, staticFS fs.FS) *Server {
+func New(store *config.Store, h *host.Poller, d *docker.Poller, k *komari.Poller, staticFS fs.FS, authKey string) *Server {
 	return &Server{
 		store:     store,
 		host:      h,
 		docker:    d,
 		komari:    k,
 		staticFS:  staticFS,
+		authKey:   authKey,
 		startedAt: time.Now(),
 	}
 }
@@ -42,14 +59,17 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /api/health", s.handleHealth)
-	mux.HandleFunc("GET /api/bootstrap", s.handleBootstrap)
-	mux.HandleFunc("GET /api/telemetry", s.handleTelemetry)
-	mux.HandleFunc("GET /api/suggest", s.handleSuggest)
-	mux.HandleFunc("GET /api/settings/komari", s.handleGetKomariSettings)
-	mux.HandleFunc("POST /api/settings/komari", s.handlePostKomariSettings)
+	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
+	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
+	mux.Handle("GET /api/bootstrap", s.requireAuth(http.HandlerFunc(s.handleBootstrap)))
+	mux.Handle("GET /api/telemetry", s.requireAuth(http.HandlerFunc(s.handleTelemetry)))
+	mux.Handle("POST /api/docker/{id}/{action}", s.requireAuth(http.HandlerFunc(s.handleDockerAction)))
+	mux.Handle("GET /api/suggest", s.requireAuth(http.HandlerFunc(s.handleSuggest)))
+	mux.Handle("GET /api/settings/komari", s.requireAuth(http.HandlerFunc(s.handleGetKomariSettings)))
+	mux.Handle("POST /api/settings/komari", s.requireAuth(http.HandlerFunc(s.handlePostKomariSettings)))
 
-	mux.Handle("/icons/", s.dirHandler("icons", "public, max-age=604800"))
-	mux.Handle("/custom-wallpapers/", s.dirHandler("images", "public, max-age=86400"))
+	mux.Handle("/icons/", s.requireAuth(s.dirHandler("icons", "private, max-age=2592000")))
+	mux.Handle("/custom-wallpapers/", s.requireAuth(s.dirHandler("images", "private, max-age=2592000")))
 
 	mux.HandleFunc("/", s.handleSPA)
 
@@ -93,6 +113,7 @@ func (s *Server) buildBootstrapPayload(r *http.Request) map[string]any {
 		"detected_mode":  detectedMode,
 		"request_host":   hostHeader,
 		"config_version": snap.Version,
+		"auth_enabled":   s.authEnabled(),
 	}
 }
 
@@ -113,6 +134,23 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleTelemetry(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, s.buildTelemetryPayload())
+}
+
+func (s *Server) handleDockerAction(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	id := r.PathValue("id")
+	action := r.PathValue("action")
+	if err := s.docker.Action(r.Context(), id, action); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{
+			"ok":    false,
+			"error": err.Error(),
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"docker": s.docker.Get(),
+	})
 }
 
 func (s *Server) handleGetKomariSettings(w http.ResponseWriter, _ *http.Request) {
@@ -170,17 +208,22 @@ func safeInlineJSON(v any) []byte {
 	return bytes.ReplaceAll(b, []byte("</"), []byte("<\\/"))
 }
 
-func (s *Server) renderIndexHTML(w http.ResponseWriter, r *http.Request) bool {
-	var raw []byte
-	var err error
-	if s.staticFS != nil {
-		raw, err = fs.ReadFile(s.staticFS, "index.html")
-	}
-	if err != nil || len(raw) == 0 {
-		raw, err = os.ReadFile("frontend/dist/index.html")
-		if err != nil {
-			return false
+func (s *Server) indexTemplate() ([]byte, error) {
+	s.indexOnce.Do(func() {
+		if s.staticFS != nil {
+			s.indexRaw, s.indexErr = fs.ReadFile(s.staticFS, "index.html")
 		}
+		if s.indexErr != nil || len(s.indexRaw) == 0 {
+			s.indexRaw, s.indexErr = os.ReadFile("frontend/dist/index.html")
+		}
+	})
+	return s.indexRaw, s.indexErr
+}
+
+func (s *Server) renderIndexHTML(w http.ResponseWriter, r *http.Request) bool {
+	raw, err := s.indexTemplate()
+	if err != nil || len(raw) == 0 {
+		return false
 	}
 
 	var script bytes.Buffer
@@ -191,8 +234,39 @@ func (s *Server) renderIndexHTML(w http.ResponseWriter, r *http.Request) bool {
 	script.WriteString(";</script>")
 
 	out := bytes.Replace(raw, []byte("<!--__INLINE_DATA__-->"), script.Bytes(), 1)
+
+	// ETag is a hash of the full body (including inline telemetry), so it
+	// changes whenever the data changes and a 304 can never serve stale data.
+	sum := sha256.Sum256(out)
+	etag := `"` + hex.EncodeToString(sum[:16]) + `"`
+
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("ETag", etag)
+	w.Header().Add("Vary", "Accept-Encoding, Cookie")
+
+	if match := r.Header.Get("If-None-Match"); match == etag || match == "*" {
+		w.WriteHeader(http.StatusNotModified)
+		return true
+	}
+
+	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		s.renderMu.Lock()
+		if s.renderETag != etag {
+			var buf bytes.Buffer
+			gz, _ := gzip.NewWriterLevel(&buf, gzip.DefaultCompression)
+			_, _ = gz.Write(out)
+			_ = gz.Close()
+			s.renderETag = etag
+			s.renderGzip = buf.Bytes()
+		}
+		body := s.renderGzip
+		s.renderMu.Unlock()
+		w.Header().Set("Content-Encoding", "gzip")
+		_, _ = w.Write(body)
+		return true
+	}
+
 	_, _ = w.Write(out)
 	return true
 }
@@ -200,6 +274,10 @@ func (s *Server) renderIndexHTML(w http.ResponseWriter, r *http.Request) bool {
 func (s *Server) handleSPA(w http.ResponseWriter, r *http.Request) {
 	cleanPath := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 	if cleanPath == "" || cleanPath == "." || cleanPath == "index.html" {
+		if !s.authenticated(r) {
+			s.serveLoginPage(w, r)
+			return
+		}
 		if s.renderIndexHTML(w, r) {
 			return
 		}
@@ -218,7 +296,7 @@ func (s *Server) handleSPA(w http.ResponseWriter, r *http.Request) {
 					cleanPath == "nook-logo.webp" ||
 					cleanPath == "favicon.png" ||
 					cleanPath == "apple-touch-icon.png" {
-					w.Header().Set("Cache-Control", "public, max-age=604800")
+					w.Header().Set("Cache-Control", "public, max-age=2592000")
 				}
 				http.FileServer(http.FS(s.staticFS)).ServeHTTP(w, r)
 				return
@@ -227,6 +305,10 @@ func (s *Server) handleSPA(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Fallback to inline-injected index.html for SPA routes.
+	if !s.authenticated(r) {
+		s.serveLoginPage(w, r)
+		return
+	}
 	if s.renderIndexHTML(w, r) {
 		return
 	}

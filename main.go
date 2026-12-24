@@ -99,7 +99,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           server.New(store, hostPoller, dockerPoller, komariPoller, staticFS).Handler(),
+		Handler:           server.New(store, hostPoller, dockerPoller, komariPoller, staticFS, os.Getenv("NOOK_AUTH_KEY")).Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

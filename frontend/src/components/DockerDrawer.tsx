@@ -1,18 +1,46 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Container, X } from 'lucide-react';
+import { Container, RotateCw, Square, X } from 'lucide-react';
 import type { DockerSnapshot } from '../types';
 
 interface DockerDrawerProps {
   open: boolean;
   onClose: () => void;
   docker?: DockerSnapshot;
+  onRefresh?: () => void;
 }
 
 type FilterTab = 'all' | 'running' | 'stopped';
 
-export function DockerDrawer({ open, onClose, docker }: DockerDrawerProps) {
+export function DockerDrawer({ open, onClose, docker, onRefresh }: DockerDrawerProps) {
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState<FilterTab>('all');
+  const [busy, setBusy] = useState<Record<string, 'stop' | 'restart'>>({});
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const runAction = async (id: string, name: string, action: 'stop' | 'restart') => {
+    if (busy[id]) return;
+    if (action === 'stop' && !window.confirm(`停止容器「${name}」？`)) return;
+    setBusy((prev) => ({ ...prev, [id]: action }));
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/docker/${encodeURIComponent(id)}/${action}`, {
+        method: 'POST',
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || `HTTP ${res.status}`);
+      }
+      onRefresh?.();
+    } catch (e) {
+      setActionError(`${name} ${action === 'stop' ? '停止' : '重启'}失败：${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -96,13 +124,17 @@ export function DockerDrawer({ open, onClose, docker }: DockerDrawerProps) {
           </div>
         </div>
 
+        {actionError && (
+          <div className="drawer-action-error" role="alert">{actionError}</div>
+        )}
+
         <div className="drawer-body">
           {!docker?.available ? (
             <div className="empty-state">
               当前未连接到 Docker Socket。
               <br />
               部署到群晖时挂载 <code>/var/run/docker.sock:/var/run/docker.sock:ro</code>{' '}
-              即可实时查看容器状态与 CPU / 内存占用。
+              即可实时查看容器状态、CPU / 内存占用，并停止 / 重启容器。
             </div>
           ) : list.length === 0 ? (
             <div className="empty-state">没有匹配的容器。</div>
@@ -126,6 +158,28 @@ export function DockerDrawer({ open, onClose, docker }: DockerDrawerProps) {
                         CPU {c.cpu_pct.toFixed(1)}% · {Math.round(c.mem_mb)} MB
                       </span>
                     )}
+                  </div>
+                  <div className="container-actions">
+                    {running && (
+                      <button
+                        type="button"
+                        className="container-action-btn"
+                        disabled={Boolean(busy[c.id])}
+                        onClick={() => runAction(c.id, c.name, 'stop')}
+                      >
+                        <Square size={12} />
+                        <span>{busy[c.id] === 'stop' ? '停止中…' : '停止'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="container-action-btn"
+                      disabled={Boolean(busy[c.id])}
+                      onClick={() => runAction(c.id, c.name, 'restart')}
+                    >
+                      <RotateCw size={12} />
+                      <span>{busy[c.id] === 'restart' ? '重启中…' : running ? '重启' : '启动'}</span>
+                    </button>
                   </div>
                 </div>
               );

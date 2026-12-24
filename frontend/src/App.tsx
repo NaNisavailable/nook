@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Container } from 'lucide-react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Container, Settings } from 'lucide-react';
 import type {
   BootstrapResponse,
   DockerContainer,
@@ -22,17 +22,32 @@ import {
   type CollapsedMap,
   type UiPrefs,
 } from './lib/prefs';
-import { SettingsPopover } from './components/SettingsPopover';
 import { SearchBar } from './components/SearchBar';
 import { ServiceGrid } from './components/ServiceGrid';
-import { DockerDrawer } from './components/DockerDrawer';
 import { BookmarksDock } from './components/BookmarksDock';
+
+const SettingsPopover = lazy(() =>
+  import('./components/SettingsPopover').then((m) => ({ default: m.SettingsPopover }))
+);
+const DockerDrawer = lazy(() =>
+  import('./components/DockerDrawer').then((m) => ({ default: m.DockerDrawer }))
+);
+const preloadSettings = () => { void import('./components/SettingsPopover'); };
+const preloadDocker = () => { void import('./components/DockerDrawer'); };
 
 function useClock() {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const id = window.setInterval(() => setNow(new Date()), 1000);
-    return () => window.clearInterval(id);
+    // Only HH:MM is shown: tick on minute boundaries instead of every second.
+    let interval = 0;
+    const align = window.setTimeout(() => {
+      setNow(new Date());
+      interval = window.setInterval(() => setNow(new Date()), 60_000);
+    }, 60_000 - (Date.now() % 60_000));
+    return () => {
+      window.clearTimeout(align);
+      window.clearInterval(interval);
+    };
   }, []);
   const hh = String(now.getHours()).padStart(2, '0');
   const mm = String(now.getMinutes()).padStart(2, '0');
@@ -70,8 +85,11 @@ export function App() {
   const [collapsed, setCollapsed] = useState<CollapsedMap>(() => readCollapsed());
   const [dockerOpen, setDockerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsMounted, setSettingsMounted] = useState(false);
+  const [dockerMounted, setDockerMounted] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const pollTelemetryRef = useRef<() => void>(() => {});
   const { time, shortDate } = useClock();
 
   const applyTheme = (next: ThemeId) => {
@@ -158,15 +176,34 @@ export function App() {
         // ignore
       }
     };
+    pollTelemetryRef.current = poll;
     if (!window.__TELEMETRY__) {
       poll();
     }
-    const id = window.setInterval(poll, 4000);
+    const id = window.setInterval(() => {
+      if (!document.hidden) poll();
+    }, 4000);
+    const onVisible = () => {
+      if (!document.hidden) poll();
+    };
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       active = false;
       window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, []);
+
+  // Lock background scroll while the Docker drawer or settings popover is
+  // open, so only the overlay itself scrolls.
+  useEffect(() => {
+    if (!dockerOpen && !settingsOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [dockerOpen, settingsOpen]);
 
   // Global keyboard shortcuts: "/" or any printable key focuses search immediately
   useEffect(() => {
@@ -246,7 +283,7 @@ export function App() {
       suggestionsEnabled={suggestionsEnabled}
       query={searchQuery}
       onQueryChange={setSearchQuery}
-      onOpenDocker={() => setDockerOpen(true)}
+      onOpenDocker={() => { setDockerMounted(true); setDockerOpen(true); }}
       inputRef={searchInputRef}
     />
   );
@@ -255,7 +292,9 @@ export function App() {
     <button
       type="button"
       className="pill glass-surface"
-      onClick={() => setDockerOpen(true)}
+      onClick={() => { setDockerMounted(true); setDockerOpen(true); }}
+      onMouseEnter={preloadDocker}
+      onFocus={preloadDocker}
     >
       <span
         className={`status-dot${telemetry?.docker?.available ? '' : ' muted'}`}
@@ -273,18 +312,43 @@ export function App() {
   const topbarRightNode = (
     <div className="topbar-right">
       {showDocker && dockerBtnNode}
-      <SettingsPopover
-        open={settingsOpen}
-        onOpenChange={setSettingsOpen}
-        theme={theme}
-        onThemeChange={applyTheme}
-        prefs={prefs}
-        onPrefsChange={updatePrefs}
-        networkMode={activeMode}
-        detectedMode={detectedMode}
-        isManualMode={manualMode !== null}
-        onNetworkModeChange={setNetworkMode}
-      />
+      {settingsMounted ? (
+        <Suspense
+          fallback={
+            <button type="button" className="pill glass-surface" aria-expanded={settingsOpen} aria-haspopup="dialog">
+              <Settings size={15} />
+              <span>设置</span>
+            </button>
+          }
+        >
+          <SettingsPopover
+            open={settingsOpen}
+            onOpenChange={setSettingsOpen}
+            theme={theme}
+            onThemeChange={applyTheme}
+            prefs={prefs}
+            onPrefsChange={updatePrefs}
+            networkMode={activeMode}
+            detectedMode={detectedMode}
+            isManualMode={manualMode !== null}
+            onNetworkModeChange={setNetworkMode}
+            authEnabled={bootstrap?.auth_enabled}
+          />
+        </Suspense>
+      ) : (
+        <button
+          type="button"
+          className="pill glass-surface"
+          aria-expanded={false}
+          aria-haspopup="dialog"
+          onMouseEnter={preloadSettings}
+          onFocus={preloadSettings}
+          onClick={() => { setSettingsMounted(true); setSettingsOpen(true); }}
+        >
+          <Settings size={15} />
+          <span>设置</span>
+        </button>
+      )}
     </div>
   );
 
@@ -466,12 +530,15 @@ export function App() {
         </div>
       )}
 
-      {showDocker && (
-        <DockerDrawer
-          open={dockerOpen}
-          onClose={() => setDockerOpen(false)}
-          docker={telemetry?.docker}
-        />
+      {showDocker && dockerMounted && (
+        <Suspense fallback={null}>
+          <DockerDrawer
+            open={dockerOpen}
+            onClose={() => setDockerOpen(false)}
+            docker={telemetry?.docker}
+            onRefresh={() => pollTelemetryRef.current()}
+          />
+        </Suspense>
       )}
     </>
   );
