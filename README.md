@@ -60,7 +60,7 @@ nook/
 ### 方式一：Docker Compose（推荐）
 
 ```bash
-git clone git@github.com:NaNisavailable/nook.git
+git clone https://github.com/NaNisavailable/nook.git
 cd nook
 
 # 复制配置模板（保留仓库内置的 config/icons 图标目录）
@@ -82,9 +82,7 @@ docker compose up -d --build
 ```bash
 mkdir -p /volume1/ssd_new/docker
 cd /volume1/ssd_new/docker
-git clone git@github.com:NaNisavailable/nook.git
-# 若未配置 SSH Key，可改用 HTTPS：
-# git clone https://github.com/NaNisavailable/nook.git
+git clone https://github.com/NaNisavailable/nook.git
 
 cd /volume1/ssd_new/docker/nook
 cp config.example/*.yaml config/
