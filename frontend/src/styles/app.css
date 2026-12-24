@@ -15,6 +15,9 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: clip;
+  /* Reserve the scrollbar gutter so locking scroll (overflow: hidden on
+     html/body while a drawer/popover is open) does not shift layout. */
+  scrollbar-gutter: stable;
   scroll-behavior: smooth;
 }
 

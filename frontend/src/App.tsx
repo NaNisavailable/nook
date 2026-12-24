@@ -201,10 +201,17 @@ export function App() {
   // open, so only the overlay itself scrolls.
   useEffect(() => {
     if (!dockerOpen && !settingsOpen) return;
-    const prev = document.body.style.overflow;
+    // Lock both <html> and <body>: html carries overflow-x: clip (for the
+    // sticky search bar), which stops body's overflow from propagating to
+    // the viewport, so locking body alone no longer stops page scroll.
+    const root = document.documentElement;
+    const prevRoot = root.style.overflow;
+    const prevBody = document.body.style.overflow;
+    root.style.overflow = 'hidden';
     document.body.style.overflow = 'hidden';
     return () => {
-      document.body.style.overflow = prev;
+      root.style.overflow = prevRoot;
+      document.body.style.overflow = prevBody;
     };
   }, [dockerOpen, settingsOpen]);
 
