@@ -87,7 +87,7 @@ func main() {
 	)
 	dockerPoller.Start(ctx)
 
-	komariPoller := komari.NewPoller(configDir, func() config.KomariConfig {
+	komariPoller := komari.NewPoller(func() config.KomariConfig {
 		return store.Snapshot().Config.Komari
 	})
 	komariPoller.Start(ctx)

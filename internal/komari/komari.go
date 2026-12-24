@@ -10,7 +10,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -45,35 +44,18 @@ type Snapshot struct {
 	Items     []NodeItem           `json:"items"`
 }
 
-type OverrideConfig struct {
-	URL       string `json:"url"`
-	APIKey    string `json:"api_key"`
-	UpdatedAt string `json:"updated_at,omitempty"`
-}
-
-type Status struct {
-	Enabled   bool   `json:"enabled"`
-	URL       string `json:"url"`
-	HasAPIKey bool   `json:"has_api_key"`
-	Source    string `json:"source"`
-	UpdatedAt string `json:"updated_at,omitempty"`
-}
-
 type Poller struct {
 	cfgGetter func() config.KomariConfig
-	configDir string
 	envURL    string
 	envAPIKey string
 	mu        sync.RWMutex
 	snapshot  Snapshot
-	override  OverrideConfig
 }
 
 var nonAlnumRe = regexp.MustCompile(`[^a-z0-9]+`)
 
-func NewPoller(configDir string, cfgGetter func() config.KomariConfig) *Poller {
+func NewPoller(cfgGetter func() config.KomariConfig) *Poller {
 	return &Poller{
-		configDir: configDir,
 		cfgGetter: cfgGetter,
 		envURL:    strings.TrimRight(strings.TrimSpace(os.Getenv("KOMARI_URL")), "/"),
 		envAPIKey: strings.TrimSpace(os.Getenv("KOMARI_API_KEY")),
@@ -85,131 +67,18 @@ func NewPoller(configDir string, cfgGetter func() config.KomariConfig) *Poller {
 	}
 }
 
-func (p *Poller) overridePath() string {
-	return filepath.Join(p.configDir, "data", "komari-secret.json")
-}
-
-func (p *Poller) LoadOverride() error {
-	raw, err := os.ReadFile(p.overridePath())
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
-	}
-	var ov OverrideConfig
-	if err := json.Unmarshal(raw, &ov); err != nil {
-		return err
-	}
-	p.mu.Lock()
-	p.override = ov
-	p.mu.Unlock()
-	return nil
-}
-
-// EffectiveConfig resolves Komari settings with priority:
-// settings UI override > KOMARI_URL/KOMARI_API_KEY env > config.yaml.
+// EffectiveConfig: URL and API key come only from KOMARI_URL /
+// KOMARI_API_KEY env (.env). config.yaml still provides poll interval
+// and insecure_skip_verify; its url/api_key fields are ignored.
 func (p *Poller) EffectiveConfig() config.KomariConfig {
 	cfg := p.cfgGetter()
-	p.mu.RLock()
-	ov := p.override
-	p.mu.RUnlock()
-
-	if p.envURL != "" {
-		cfg.URL = p.envURL
-		cfg.Enabled = true
-	}
-	if p.envAPIKey != "" {
-		cfg.APIKey = p.envAPIKey
-		cfg.Enabled = true
-	}
-	if u := strings.TrimSpace(ov.URL); u != "" {
-		cfg.URL = u
-		cfg.Enabled = true
-	}
-	if k := strings.TrimSpace(ov.APIKey); k != "" {
-		cfg.APIKey = k
-		cfg.Enabled = true
-	}
+	cfg.URL = p.envURL
+	cfg.APIKey = p.envAPIKey
+	cfg.Enabled = p.envURL != "" && p.envAPIKey != ""
 	return cfg
 }
 
-func (p *Poller) Status() Status {
-	cfg := p.EffectiveConfig()
-	p.mu.RLock()
-	snap := p.snapshot
-	ovUpdated := p.override.UpdatedAt
-	p.mu.RUnlock()
-
-	updatedAt := snap.UpdatedAt
-	if updatedAt == "" {
-		updatedAt = ovUpdated
-	}
-	return Status{
-		Enabled:   cfg.Enabled,
-		URL:       cfg.URL,
-		HasAPIKey: strings.TrimSpace(cfg.APIKey) != "",
-		Source:    snap.Source,
-		UpdatedAt: updatedAt,
-	}
-}
-
-func (p *Poller) UpdateOverride(_ context.Context, rawURL, rawAPIKey string) error {
-	url := strings.TrimRight(strings.TrimSpace(rawURL), "/")
-	if url != "" && !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
-		return fmt.Errorf("Komari URL must start with http:// or https://")
-	}
-	apiKey := strings.TrimSpace(rawAPIKey)
-
-	p.mu.RLock()
-	next := p.override
-	p.mu.RUnlock()
-
-	next.URL = url
-	if apiKey != "" {
-		next.APIKey = apiKey
-	}
-	next.UpdatedAt = time.Now().Format("2006-01-02 15:04:05")
-
-	path := p.overridePath()
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("create data dir: %w", err)
-	}
-	data, err := json.MarshalIndent(next, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmpPath := path + ".tmp"
-	if err := os.WriteFile(tmpPath, data, 0o600); err != nil {
-		return fmt.Errorf("write override: %w", err)
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		_ = os.Remove(tmpPath)
-		return fmt.Errorf("commit override: %w", err)
-	}
-
-	p.mu.Lock()
-	p.override = next
-	p.mu.Unlock()
-
-	go func() {
-		pollCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		p.poll(pollCtx)
-	}()
-	return nil
-}
-
 func (p *Poller) Start(ctx context.Context) {
-	if err := p.LoadOverride(); err != nil {
-		log.Printf("komari override load failed: %v", err)
-	}
-	// Load fallback immediately for instant first response (< 1ms).
-	if snap, err := p.loadFallback(); err == nil {
-		p.set(snap)
-	}
-
 	go func() {
 		p.poll(ctx)
 		for {
@@ -232,46 +101,12 @@ func (p *Poller) poll(ctx context.Context) {
 	if !cfg.Enabled {
 		return
 	}
-
-	if cfg.URL != "" && strings.TrimSpace(cfg.APIKey) != "" {
-		snap, err := p.fetchRPC(ctx, cfg)
-		if err == nil {
-			p.set(snap)
-			return
-		}
-		log.Printf("komari rpc failed, using fallback: %v", err)
-	}
-
-	if snap, err := p.loadFallback(); err == nil {
-		p.set(snap)
-	}
-}
-
-func (p *Poller) loadFallback() (Snapshot, error) {
-	cfg := p.cfgGetter()
-	file := cfg.FallbackFile
-	if file == "" {
-		file = "data/komari.json"
-	}
-	if !filepath.IsAbs(file) {
-		file = filepath.Join(p.configDir, file)
-	}
-	raw, err := os.ReadFile(file)
+	snap, err := p.fetchRPC(ctx, cfg)
 	if err != nil {
-		return Snapshot{}, err
+		log.Printf("komari rpc failed: %v", err)
+		return
 	}
-	var snap Snapshot
-	if err := json.Unmarshal(raw, &snap); err != nil {
-		return Snapshot{}, err
-	}
-	if snap.Nodes == nil {
-		snap.Nodes = map[string]NodeEntry{}
-	}
-	if snap.Items == nil {
-		snap.Items = []NodeItem{}
-	}
-	snap.Source = "fallback"
-	return snap, nil
+	p.set(snap)
 }
 
 type rpcRequest struct {

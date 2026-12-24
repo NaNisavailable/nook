@@ -1,16 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Settings } from 'lucide-react';
+import { Check, Settings } from 'lucide-react';
 import type { NetworkMode, ThemeId } from '../types';
 import type { UiPrefs } from '../lib/prefs';
 import { THEMES, WALLPAPER_PRESETS, type WireframeId } from '../lib/themes';
 
-interface KomariStatus {
-  enabled: boolean;
-  url: string;
-  has_api_key: boolean;
-  source: string;
-  updated_at?: string;
-}
 
 interface SettingsPopoverProps {
   open: boolean;
@@ -156,65 +149,11 @@ export function SettingsPopover({
   authEnabled,
 }: SettingsPopoverProps) {
   const [urlDraft, setUrlDraft] = useState(prefs.scenicWallpaper);
-  const [komariOpen, setKomariOpen] = useState(false);
-  const [komariLoaded, setKomariLoaded] = useState(false);
-  const [komariStatus, setKomariStatus] = useState<KomariStatus | null>(null);
-  const [komariUrl, setKomariUrl] = useState('');
-  const [komariKey, setKomariKey] = useState('');
-  const [komariSaving, setKomariSaving] = useState(false);
-  const [komariMsg, setKomariMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setUrlDraft(prefs.scenicWallpaper);
   }, [prefs.scenicWallpaper]);
-
-  useEffect(() => {
-    if (!open || !komariOpen || komariLoaded) return;
-    let cancelled = false;
-    fetch('/api/settings/komari', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
-      .then((data: KomariStatus) => {
-        if (cancelled) return;
-        setKomariStatus(data);
-        setKomariUrl(data.url || '');
-        setKomariLoaded(true);
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setKomariMsg({ kind: 'err', text: '读取探针状态失败' });
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, komariOpen, komariLoaded]);
-
-  const saveKomari = async () => {
-    setKomariSaving(true);
-    setKomariMsg(null);
-    try {
-      const res = await fetch('/api/settings/komari', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: komariUrl.trim(), api_key: komariKey.trim() }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        setKomariMsg({ kind: 'err', text: data.error || '保存失败' });
-        return;
-      }
-      setKomariStatus(data.status);
-      setKomariUrl(data.status?.url || komariUrl.trim());
-      setKomariKey('');
-      setKomariLoaded(true);
-      setKomariMsg({ kind: 'ok', text: '已保存，正在后台同步节点数据' });
-    } catch {
-      setKomariMsg({ kind: 'err', text: '网络请求失败' });
-    } finally {
-      setKomariSaving(false);
-    }
-  };
 
   useEffect(() => {
     if (!open) return;
@@ -447,7 +386,7 @@ export function SettingsPopover({
                 <div className="theme-popover-title">账户</div>
                 <button
                   type="button"
-                  className="komari-save-btn"
+                  className="settings-logout-btn"
                   onClick={async () => {
                     await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
                     window.location.reload();
@@ -459,71 +398,6 @@ export function SettingsPopover({
             </>
           )}
 
-          <div className="settings-divider" />
-
-          <div className="komari-accordion">
-            <button
-              type="button"
-              className={`komari-toggle${komariOpen ? ' open' : ''}`}
-              aria-expanded={komariOpen}
-              onClick={() => setKomariOpen((prev) => !prev)}
-            >
-              <span>节点探针 (Komari)</span>
-              <span className="komari-toggle-meta">
-                {komariStatus?.has_api_key ? '已配置' : ''}
-                <ChevronDown size={14} className="komari-chevron" />
-              </span>
-            </button>
-
-            {komariOpen && (
-              <div className="komari-form">
-                <input
-                  type="text"
-                  className="komari-input"
-                  value={komariUrl}
-                  onChange={(e) => setKomariUrl(e.target.value)}
-                  placeholder="https://komari.example.com"
-                  aria-label="Komari 地址"
-                />
-                <input
-                  type="password"
-                  className="komari-input"
-                  value={komariKey}
-                  onChange={(e) => setKomariKey(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') void saveKomari();
-                  }}
-                  placeholder={
-                    komariStatus?.has_api_key
-                      ? '已配置 · 留空保持不变'
-                      : '填入 Komari API Key'
-                  }
-                  aria-label="Komari API Key"
-                />
-                <div className="komari-actions">
-                  <span className={`komari-status${komariMsg ? ` ${komariMsg.kind}` : ''}`}>
-                    {komariMsg
-                      ? komariMsg.text
-                      : komariStatus
-                        ? komariStatus.source === 'rpc'
-                          ? `RPC 实时${komariStatus.updated_at ? ` · ${komariStatus.updated_at}` : ''}`
-                          : komariStatus.source === 'fallback'
-                            ? '回退缓存数据'
-                            : '未连接探针'
-                        : '加载中…'}
-                  </span>
-                  <button
-                    type="button"
-                    className="komari-save-btn"
-                    disabled={komariSaving}
-                    onClick={() => void saveKomari()}
-                  >
-                    {komariSaving ? '保存中' : '保存'}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
         </div>
       )}
     </div>

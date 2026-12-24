@@ -65,8 +65,6 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/telemetry", s.requireAuth(http.HandlerFunc(s.handleTelemetry)))
 	mux.Handle("POST /api/docker/{id}/{action}", s.requireAuth(http.HandlerFunc(s.handleDockerAction)))
 	mux.Handle("GET /api/suggest", s.requireAuth(http.HandlerFunc(s.handleSuggest)))
-	mux.Handle("GET /api/settings/komari", s.requireAuth(http.HandlerFunc(s.handleGetKomariSettings)))
-	mux.Handle("POST /api/settings/komari", s.requireAuth(http.HandlerFunc(s.handlePostKomariSettings)))
 
 	mux.Handle("/icons/", s.requireAuth(s.dirHandler("icons", "private, max-age=2592000")))
 	mux.Handle("/custom-wallpapers/", s.requireAuth(s.dirHandler("images", "private, max-age=2592000")))
@@ -150,38 +148,6 @@ func (s *Server) handleDockerAction(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":     true,
 		"docker": s.docker.Get(),
-	})
-}
-
-func (s *Server) handleGetKomariSettings(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, s.komari.Status())
-}
-
-func (s *Server) handlePostKomariSettings(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	r.Body = http.MaxBytesReader(w, r.Body, 4096)
-	var req struct {
-		URL    string `json:"url"`
-		APIKey string `json:"api_key"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{
-			"ok":    false,
-			"error": "invalid request body",
-		})
-		return
-	}
-	if err := s.komari.UpdateOverride(r.Context(), req.URL, req.APIKey); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{
-			"ok":    false,
-			"error": err.Error(),
-		})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":     true,
-		"status": s.komari.Status(),
 	})
 }
 

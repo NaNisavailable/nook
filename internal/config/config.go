@@ -47,13 +47,14 @@ type DockerConfig struct {
 	PollIntervalSeconds int    `yaml:"poll_interval_seconds" json:"poll_interval_seconds"`
 }
 
+// KomariConfig: URL/APIKey are filled from KOMARI_URL/KOMARI_API_KEY env only;
+// config.yaml values for url/api_key are ignored.
 type KomariConfig struct {
 	Enabled             bool   `yaml:"enabled"`
 	URL                 string `yaml:"url"`
 	APIKey              string `yaml:"api_key"`
 	InsecureSkipVerify  bool   `yaml:"insecure_skip_verify"`
 	PollIntervalSeconds int    `yaml:"poll_interval_seconds"`
-	FallbackFile        string `yaml:"fallback_file"`
 }
 
 type ServicesFile struct {
@@ -145,7 +146,6 @@ func defaultAppConfig() AppConfig {
 			Enabled:             true,
 			InsecureSkipVerify:  true,
 			PollIntervalSeconds: 300,
-			FallbackFile:        "data/komari.json",
 		},
 	}
 }

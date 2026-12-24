@@ -27,7 +27,7 @@ func newTestServer(t *testing.T, dir string) (*Server, *config.Store) {
 	return New(store,
 		host.NewPoller(dir, time.Hour),
 		docker.NewPoller(false, "", time.Hour),
-		komari.NewPoller(dir, func() config.KomariConfig { return config.KomariConfig{} }),
+		komari.NewPoller(func() config.KomariConfig { return config.KomariConfig{} }),
 		staticFS, ""), store
 }
 

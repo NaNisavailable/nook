@@ -1442,102 +1442,7 @@ main {
   flex-shrink: 0;
 }
 
-.komari-accordion {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-}
-
-.komari-toggle {
-  border: 0;
-  background: transparent;
-  width: 100%;
-  height: 32px;
-  padding: 0 0.35rem;
-  border-radius: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--ink-2);
-  cursor: pointer;
-  transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .komari-toggle:hover {
-    background: var(--surface-subtle);
-    color: var(--ink-1);
-  }
-}
-
-.komari-toggle-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  font-size: 0.68rem;
-  font-weight: 500;
-  color: var(--ink-3);
-}
-
-.komari-chevron {
-  transition: transform 160ms var(--ease-out);
-}
-
-.komari-toggle.open .komari-chevron {
-  transform: rotate(180deg);
-}
-
-.komari-form {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  padding: 0 0.2rem 0.1rem;
-}
-
-.komari-input {
-  width: 100%;
-  height: 32px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--ink-1);
-  padding: 0 0.55rem;
-  font-size: 0.74rem;
-  outline: none;
-}
-
-.komari-input:focus {
-  border-color: var(--accent);
-}
-
-.komari-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin-top: 0.1rem;
-}
-
-.komari-status {
-  font-size: 0.7rem;
-  color: var(--ink-3);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.komari-status.ok {
-  color: var(--accent);
-}
-
-.komari-status.err {
-  color: #dc2626;
-}
-
-.komari-save-btn {
+.settings-logout-btn {
   height: 28px;
   padding: 0 0.75rem;
   border: 0;
@@ -1547,12 +1452,7 @@ main {
   font-size: 0.74rem;
   font-weight: 500;
   cursor: pointer;
-  flex-shrink: 0;
-}
-
-.komari-save-btn:disabled {
-  opacity: 0.6;
-  cursor: default;
+  align-self: flex-start;
 }
 
 .theme-popover-title {
