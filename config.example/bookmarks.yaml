@@ -1,0 +1,27 @@
+groups:
+  - name: "常用"
+    items:
+      - name: "GitHub"
+        icon: "/icons/github.svg"
+        url: "https://github.com/"
+      - name: "Cloudflare"
+        icon: "/icons/cloudflare.svg"
+        url: "https://dash.cloudflare.com/"
+
+  - name: "娱乐"
+    items:
+      - name: "YouTube"
+        icon: "/icons/youtube.svg"
+        url: "https://youtube.com/"
+      - name: "Bilibili"
+        icon: "/icons/bilibili.svg"
+        url: "https://bilibili.com/"
+
+  - name: "工具"
+    items:
+      - name: "DeepSeek"
+        icon: "/icons/deepseek.svg"
+        url: "https://chat.deepseek.com/"
+      - name: "Gemini"
+        icon: "/icons/gemini.svg"
+        url: "https://gemini.google.com/"

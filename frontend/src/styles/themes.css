@@ -1,0 +1,349 @@
+/* ==========================================================================
+   Homelab Dash — 8 Truly Distinct Themes (Layout + Palette + Geometry)
+   1. paper      — 素纸画报 (新中式极简杂志: 米白宣纸 / 2px 锐利直角 / 墨线分栏)
+   2. industrial — 工业极简 (Teenage Engineering 实体机械按键 / 安全橙)
+   3. sidebar    — 侧栏工作台 (暖岩炭左栏导航 / 琥珀焦糖)
+   4. code       — 代码终端 (Tokyo Night IDE / 命令提示符 / 4px 直角)
+   5. desk       — 轻盈桌面 (柔雾小组件 Bento / 居中大方砖)
+   6. scenic     — 画景玻璃 (自定义壁纸 + 浅/深双态无边液态玻璃，默认海港晴日)
+   7. brutal     — 波普积木 (硬边撞色新粗野海报风 / 奶油底 + 芥末黄)
+   8. velvet     — 深夜书房 (墨绿黄铜窄栏 / 沉静阅览室)
+   ========================================================================== */
+
+:root {
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+
+  --status-ok: #2ea06b;
+  --status-warn: #d4943a;
+  --status-err: #c95b5b;
+
+  --radius-card: 16px;
+  --radius-icon: 12px;
+  --radius-pill: 9999px;
+  --max-width: 1160px;
+}
+
+/* 1. 素纸画报 (New-Chinese Minimalist Magazine) */
+:root[data-theme='paper'] {
+  color-scheme: light;
+  --bg-base: #f8f6f1;
+  --bg-wallpaper: none;
+  --bg-scrim: transparent;
+
+  --surface: #ffffff;
+  --surface-hover: #efece4;
+  --surface-subtle: #efece4;
+  --surface-elevated: #fbfaf7;
+  --surface-blur: 0px;
+
+  --border: #ddd7cb;
+  --border-hover: #1a1918;
+
+  --ink-1: #1a1918;
+  --ink-2: #625e57;
+  --ink-3: #959086;
+
+  --accent: #4a6b5d;
+  --accent-soft: rgba(74, 107, 93, 0.12);
+  --accent-ink: #ffffff;
+
+  --shadow-card: none;
+  --shadow-search: none;
+  --shadow-popover: 0 12px 32px rgba(26, 25, 24, 0.12);
+  --icon-bg: #f1eee7;
+  --track-bg: #e5e0d5;
+  --radius-card: 2px;
+  --radius-icon: 2px;
+  --radius-pill: 2px;
+  --backdrop-scrim: rgba(26, 25, 24, 0.24);
+}
+
+/* 2. 工业极简 (Teenage Engineering Tactile Mechanical Keycaps) */
+:root[data-theme='industrial'] {
+  color-scheme: light;
+  --bg-base: #e8e8e5;
+  --bg-wallpaper: none;
+  --bg-scrim: transparent;
+
+  --surface: #f6f6f3;
+  --surface-hover: #ffffff;
+  --surface-subtle: #dcdcd7;
+  --surface-elevated: #f6f6f3;
+  --surface-blur: 0px;
+
+  --border: #cecec8;
+  --border-hover: #8f8f88;
+
+  --ink-1: #141413;
+  --ink-2: #575752;
+  --ink-3: #83837c;
+
+  --accent: #ff5500;
+  --accent-soft: rgba(255, 85, 0, 0.12);
+  --accent-ink: #ffffff;
+
+  --status-ok: #ff5500;
+  --shadow-card: 0 2px 0 #c6c6bf, 0 1px 2px rgba(0, 0, 0, 0.06);
+  --shadow-search: inset 0 2px 4px rgba(0, 0, 0, 0.08);
+  --shadow-popover: 0 14px 36px rgba(20, 20, 19, 0.18);
+  --icon-bg: #eaeae6;
+  --track-bg: #d4d4ce;
+  --radius-card: 6px;
+  --radius-icon: 4px;
+  --radius-pill: 6px;
+  --backdrop-scrim: rgba(20, 20, 19, 0.28);
+}
+
+/* 3. 侧栏工作台 (Warm Charcoal Arc / Linear Sidebar) */
+:root[data-theme='sidebar'] {
+  color-scheme: dark;
+  --bg-base: #161514;
+  --bg-wallpaper: none;
+  --bg-scrim: transparent;
+
+  --surface: #1f1d1b;
+  --surface-hover: #2a2724;
+  --surface-subtle: #282522;
+  --surface-elevated: #1c1a18;
+  --surface-blur: 0px;
+
+  --border: #2f2b27;
+  --border-hover: #443e38;
+
+  --ink-1: #ece7e1;
+  --ink-2: #a0988f;
+  --ink-3: #6e6760;
+
+  --accent: #d98a4e;
+  --accent-soft: rgba(217, 138, 78, 0.18);
+  --accent-ink: #1b140e;
+
+  --status-ok: #68b587;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-search: 0 2px 10px rgba(0, 0, 0, 0.3);
+  --shadow-popover: 0 18px 42px rgba(0, 0, 0, 0.55);
+  --icon-bg: #292623;
+  --track-bg: #2f2b27;
+  --radius-card: 12px;
+  --radius-icon: 9px;
+  --max-width: 1280px;
+  --backdrop-scrim: rgba(0, 0, 0, 0.52);
+}
+
+/* 4. 代码终端 (Tokyo Night IDE / Command Prompt) */
+:root[data-theme='code'] {
+  color-scheme: dark;
+  --bg-base: #0e111b;
+  --bg-wallpaper: none;
+  --bg-scrim: transparent;
+
+  --surface: #161a27;
+  --surface-hover: #1d2233;
+  --surface-subtle: #1c2130;
+  --surface-elevated: #141824;
+  --surface-blur: 0px;
+
+  --border: #272e44;
+  --border-hover: #7aa2f7;
+
+  --ink-1: #e4e9f7;
+  --ink-2: #8c96b4;
+  --ink-3: #5d6683;
+
+  --accent: #7aa2f7;
+  --accent-soft: rgba(122, 162, 247, 0.16);
+  --accent-ink: #0f1320;
+
+  --status-ok: #73daca;
+  --status-warn: #e0af68;
+  --status-err: #f7768e;
+
+  --shadow-card: none;
+  --shadow-search: 0 2px 12px rgba(5, 8, 16, 0.45);
+  --shadow-popover: 0 16px 40px rgba(5, 8, 16, 0.65);
+  --icon-bg: #1e2436;
+  --track-bg: #262c40;
+  --radius-card: 4px;
+  --radius-icon: 4px;
+  --radius-pill: 4px;
+  --backdrop-scrim: rgba(8, 10, 18, 0.62);
+}
+
+/* 5. 轻盈桌面 (Cozy iPadOS Widget Desk) */
+:root[data-theme='desk'] {
+  color-scheme: light;
+  --bg-base: #eef2f7;
+  --bg-wallpaper: none;
+  --bg-scrim: transparent;
+
+  --surface: #ffffff;
+  --surface-hover: #f7f9fc;
+  --surface-subtle: #e5eaf1;
+  --surface-elevated: #ffffff;
+  --surface-blur: 0px;
+
+  --border: #e0e5ed;
+  --border-hover: #cad3e0;
+
+  --ink-1: #1d232e;
+  --ink-2: #667085;
+  --ink-3: #98a2b3;
+
+  --accent: #4e65d4;
+  --accent-soft: rgba(78, 101, 212, 0.12);
+  --accent-ink: #ffffff;
+
+  --shadow-card: 0 1px 2px rgba(29, 35, 46, 0.04), 0 6px 16px rgba(29, 35, 46, 0.04);
+  --shadow-search: 0 2px 12px rgba(29, 35, 46, 0.06);
+  --shadow-popover: 0 14px 36px rgba(29, 35, 46, 0.14);
+  --icon-bg: #eff3f8;
+  --track-bg: #e4e9f0;
+  --radius-card: 20px;
+  --radius-icon: 14px;
+  --backdrop-scrim: rgba(29, 35, 46, 0.24);
+}
+
+/* 6. 画景玻璃 (Customizable Scenic Wallpaper + Light/Dark Liquid Glass) */
+:root[data-theme='scenic'] {
+  color-scheme: light;
+  --bg-base: #76b6d6;
+  --bg-wallpaper: var(--custom-wallpaper, url('/wallpapers/auckland-sunny.webp'));
+  --bg-scrim: linear-gradient(
+    180deg,
+    rgba(16, 48, 76, 0.14) 0%,
+    rgba(255, 255, 255, 0.04) 50%,
+    rgba(16, 42, 62, 0.14) 100%
+  );
+
+  --surface: rgba(255, 255, 255, 0.20);
+  --surface-hover: rgba(255, 255, 255, 0.34);
+  --surface-subtle: rgba(255, 255, 255, 0.22);
+  --surface-elevated: rgba(255, 255, 255, 0.84);
+  --surface-blur: 24px;
+
+  --border: rgba(255, 255, 255, 0.20);
+  --border-hover: rgba(255, 255, 255, 0.38);
+
+  --ink-1: #0f2232;
+  --ink-2: #243e54;
+  --ink-3: #466075;
+
+  --accent: #1d7a96;
+  --accent-soft: rgba(29, 122, 150, 0.18);
+  --accent-ink: #ffffff;
+
+  --shadow-card: 0 8px 26px rgba(14, 42, 64, 0.10);
+  --shadow-search: 0 8px 26px rgba(14, 42, 64, 0.12);
+  --shadow-popover: 0 18px 42px rgba(14, 38, 58, 0.22);
+  --icon-bg: rgba(255, 255, 255, 0.28);
+  --track-bg: rgba(15, 34, 50, 0.16);
+  --radius-card: 18px;
+  --radius-icon: 12px;
+  --backdrop-scrim: rgba(16, 42, 62, 0.26);
+}
+
+:root[data-theme='scenic'][data-scenic-glass='dark'] {
+  color-scheme: dark;
+  --bg-base: #162432;
+  --bg-scrim: linear-gradient(180deg, rgba(12, 24, 36, 0.28) 0%, rgba(10, 20, 32, 0.56) 100%);
+
+  --surface: rgba(16, 32, 46, 0.48);
+  --surface-hover: rgba(24, 44, 62, 0.64);
+  --surface-subtle: rgba(255, 255, 255, 0.12);
+  --surface-elevated: rgba(14, 26, 38, 0.9);
+  --surface-blur: 20px;
+
+  --border: rgba(255, 255, 255, 0.16);
+  --border-hover: rgba(255, 255, 255, 0.34);
+
+  --ink-1: #f5f8fb;
+  --ink-2: rgba(235, 242, 248, 0.8);
+  --ink-3: rgba(218, 228, 238, 0.58);
+
+  --accent: #63c2b8;
+  --accent-soft: rgba(99, 194, 184, 0.24);
+  --accent-ink: #0c2422;
+
+  --shadow-card: 0 6px 22px rgba(6, 16, 26, 0.24);
+  --shadow-search: 0 8px 28px rgba(6, 16, 26, 0.3);
+  --shadow-popover: 0 18px 42px rgba(4, 12, 20, 0.52);
+  --icon-bg: rgba(255, 255, 255, 0.14);
+  --track-bg: rgba(255, 255, 255, 0.18);
+  --backdrop-scrim: rgba(6, 16, 26, 0.48);
+}
+
+/* 7. 波普积木 (Neo-Brutalist Pop Poster — Cream + Bold Ink + Mustard) */
+:root[data-theme='brutal'] {
+  color-scheme: light;
+  --bg-base: #fffbf0;
+  --bg-wallpaper: none;
+  --bg-scrim: transparent;
+
+  --surface: #ffffff;
+  --surface-hover: #fff4c9;
+  --surface-subtle: #f5edd2;
+  --surface-elevated: #ffffff;
+  --surface-blur: 0px;
+
+  --border: #18181b;
+  --border-hover: #18181b;
+
+  --ink-1: #18181b;
+  --ink-2: #4a4a50;
+  --ink-3: #76767d;
+
+  --accent: #f2be22;
+  --accent-soft: rgba(242, 190, 34, 0.32);
+  --accent-ink: #18181b;
+
+  --status-ok: #16a34a;
+  --shadow-card: 4px 4px 0 #18181b;
+  --shadow-search: 4px 4px 0 #18181b;
+  --shadow-popover: 6px 6px 0 #18181b;
+  --icon-bg: #fff4c9;
+  --track-bg: #ebe2c4;
+  --radius-card: 10px;
+  --radius-icon: 8px;
+  --radius-pill: 10px;
+  --backdrop-scrim: rgba(24, 24, 27, 0.36);
+}
+
+/* 8. 深夜书房 (Midnight Botanical Study — Deep Pine + Antique Brass) */
+:root[data-theme='velvet'] {
+  color-scheme: dark;
+  --bg-base: #0f1b17;
+  --bg-wallpaper: none;
+  --bg-scrim: transparent;
+
+  --surface: #162621;
+  --surface-hover: #1e322b;
+  --surface-subtle: #1c2e28;
+  --surface-elevated: #13211d;
+  --surface-blur: 0px;
+
+  --border: rgba(212, 175, 106, 0.22);
+  --border-hover: rgba(212, 175, 106, 0.55);
+
+  --ink-1: #f2ede4;
+  --ink-2: #b5b0a4;
+  --ink-3: #7b7a71;
+
+  --accent: #d4af6a;
+  --accent-soft: rgba(212, 175, 106, 0.18);
+  --accent-ink: #12201b;
+
+  --status-ok: #78c091;
+  --shadow-card: 0 4px 18px rgba(0, 0, 0, 0.24);
+  --shadow-search: 0 4px 18px rgba(0, 0, 0, 0.28);
+  --shadow-popover: 0 18px 42px rgba(0, 0, 0, 0.55);
+  --icon-bg: #1e322b;
+  --track-bg: rgba(242, 237, 228, 0.14);
+  --radius-card: 10px;
+  --radius-icon: 8px;
+  --max-width: 880px;
+  --backdrop-scrim: rgba(6, 12, 10, 0.58);
+}

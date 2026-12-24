@@ -1,0 +1,211 @@
+import { ChevronDown, Globe } from 'lucide-react';
+import type {
+  DockerContainer,
+  KomariNodeEntry,
+  NetworkMode,
+  ServiceGroup,
+  ServiceItem,
+} from '../types';
+import { formatShortHost, resolveServiceUrl } from '../lib/network';
+
+interface ServiceGridProps {
+  groups: ServiceGroup[];
+  mode: NetworkMode;
+  openInNewTab: boolean;
+  containersByName: Map<string, DockerContainer>;
+  komariNodes: Record<string, KomariNodeEntry>;
+  collapsed: Record<string, boolean>;
+  onToggleCollapse: (key: string) => void;
+}
+
+function parsePct(pctStr?: string): number {
+  if (!pctStr) return 0;
+  const n = Number.parseFloat(pctStr.replace('%', ''));
+  return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0;
+}
+
+function ServiceIcon({ src, name }: { src?: string; name: string }) {
+  if (!src) {
+    return (
+      <span className="service-icon-box">
+        <Globe size={18} style={{ color: 'var(--ink-2)' }} />
+      </span>
+    );
+  }
+  return (
+    <span className="service-icon-box">
+      <img
+        src={src}
+        alt={name}
+        loading="lazy"
+        onError={(e) => {
+          (e.currentTarget as HTMLImageElement).style.visibility = 'hidden';
+        }}
+      />
+    </span>
+  );
+}
+
+function VpsNodeCard({
+  item,
+  node,
+  mode,
+  openInNewTab,
+}: {
+  item: ServiceItem;
+  node?: KomariNodeEntry;
+  mode: NetworkMode;
+  openInNewTab: boolean;
+}) {
+  const { url } = resolveServiceUrl(item, mode);
+  const pct = parsePct(node?.pct);
+  const online = node ? node.online !== false && node.used !== '离线' : undefined;
+  const isWarn = pct >= 75;
+
+  return (
+    <a
+      className="vps-card glass-surface"
+      href={url}
+      target={openInNewTab ? '_blank' : undefined}
+      rel={openInNewTab ? 'noopener noreferrer' : undefined}
+      title={url}
+    >
+      <div className="vps-top">
+        <div className="vps-id">
+          {item.icon && <img src={item.icon} alt="" className="vps-flag" loading="lazy" />}
+          <span className="vps-name">{item.name}</span>
+        </div>
+        <span
+          className={`status-dot${online === false ? ' err' : online === undefined ? ' muted' : ''}`}
+          title={online === false ? '离线' : online === true ? '在线' : '暂无状态'}
+        />
+      </div>
+
+      <div className="vps-sub">{item.description}</div>
+
+      {node && (
+        <>
+          <div className="bar-track">
+            <div
+              className={`bar-fill${isWarn ? ' warn' : ''}`}
+              style={{ width: `${node.pct && node.pct !== '--' ? pct : 0}%` }}
+            />
+          </div>
+
+          <div className="vps-stats">
+            <span>
+              已用 <strong>{node.used}</strong>
+            </span>
+            <strong>{node.pct}</strong>
+          </div>
+        </>
+      )}
+    </a>
+  );
+}
+
+export function ServiceGrid({
+  groups,
+  mode,
+  openInNewTab,
+  containersByName,
+  komariNodes,
+  collapsed,
+  onToggleCollapse,
+}: ServiceGridProps) {
+  return (
+    <div className="groups-stack">
+      {groups.map((grp, idx) => {
+        const colClass =
+          grp.columns && grp.columns >= 2 && grp.columns <= 6
+            ? `cols-${grp.columns}`
+            : '';
+        const isCollapsed = Boolean(collapsed[grp.name]);
+
+        return (
+          <section
+            key={grp.name}
+            id={`group-${idx}`}
+            className={`service-group-section${grp.layout === 'vps' ? ' service-group-vps' : ''}${isCollapsed ? ' is-collapsed' : ''}`}
+          >
+            <div className="section-header">
+              <button
+                type="button"
+                className={`section-toggle${isCollapsed ? ' collapsed' : ''}`}
+                aria-expanded={!isCollapsed}
+                onClick={() => onToggleCollapse(grp.name)}
+              >
+                <ChevronDown size={14} className="section-chevron" />
+                <span className="section-title">{grp.name}</span>
+                <span className="section-count">{grp.items.length}</span>
+              </button>
+            </div>
+
+            {!isCollapsed &&
+              (grp.layout === 'vps' ? (
+                <div className={`service-grid vps-grid ${colClass || 'cols-5'}`}>
+                  {grp.items.map((item) => (
+                    <VpsNodeCard
+                      key={item.name}
+                      item={item}
+                      node={item.komari_key ? komariNodes[item.komari_key] : undefined}
+                      mode={mode}
+                      openInNewTab={openInNewTab}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className={`service-grid ${colClass}`}>
+                  {grp.items.map((item) => {
+                    const { url, isFallback } = resolveServiceUrl(item, mode);
+                    const container = item.container
+                      ? containersByName.get(item.container.toLowerCase())
+                      : undefined;
+                    const isRunning = container?.state === 'running';
+
+                    return (
+                      <a
+                        key={item.name}
+                        className="service-card glass-surface"
+                        href={url}
+                        target={openInNewTab ? '_blank' : undefined}
+                        rel={openInNewTab ? 'noopener noreferrer' : undefined}
+                        data-tooltip={item.name}
+                        title={`${item.name}${item.description ? ` — ${item.description}` : ''} (${formatShortHost(url)})`}
+                      >
+                        <ServiceIcon src={item.icon} name={item.name} />
+                        <div className="service-body">
+                          <div className="service-title-row">
+                            <span className="service-title">{item.name}</span>
+                          </div>
+                          {item.description && (
+                            <span className="service-desc">{item.description}</span>
+                          )}
+                        </div>
+
+                        <span className="service-meta">
+                          {isFallback && mode === 'lan' && (
+                            <span className="service-badge-remote">远程</span>
+                          )}
+                          {container ? (
+                            <span
+                              className={`status-dot${isRunning ? '' : ' err'}`}
+                              title={
+                                isRunning
+                                  ? `${container.name}: CPU ${container.cpu_pct.toFixed(1)}% · ${Math.round(container.mem_mb)}MB`
+                                  : `${container.name}: ${container.status}`
+                              }
+                            />
+                          ) : null}
+                        </span>
+                      </a>
+                    );
+                  })}
+                </div>
+              ))}
+          </section>
+        );
+      })}
+    </div>
+  );
+}

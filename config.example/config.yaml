@@ -1,0 +1,48 @@
+title: "Nook"
+default_theme: "paper" # paper | industrial | sidebar | code | desk | brutal | velvet | scenic
+
+search:
+  default_provider: "google" # google | bing | duckduckgo | baidu | github
+  open_in_new_tab: true
+  suggestions: true
+
+network:
+  # 访问地址匹配以下规则时自动切换为局域网 URL (url_lan)
+  lan_hosts:
+    - "localhost"
+    - "127.0.0.1"
+    - "::1"
+    - "192.168.*"
+    - "10.*"
+    - "172.16.*"
+    - "172.17.*"
+    - "172.18.*"
+    - "172.19.*"
+    - "172.2*"
+    - "172.30.*"
+    - "172.31.*"
+    - "*.local"
+  # 匹配以下规则时强制视为远程访问 (url_remote)
+  remote_hosts:
+    - "home.nas"
+    - "*.nas"
+    - "*.ts.net"
+
+host:
+  label: "主机状态"
+  disk_path: "/"
+  poll_interval_seconds: 3
+
+docker:
+  enabled: true
+  socket: "/var/run/docker.sock"
+  poll_interval_seconds: 5
+
+komari:
+  # 也可直接在网页右上角「设置 → 节点探针 (Komari)」中填写 URL 和 API Key
+  enabled: false
+  url: ""
+  api_key: "${KOMARI_API_KEY}"
+  insecure_skip_verify: false
+  poll_interval_seconds: 300
+  fallback_file: "data/komari.json"

@@ -1,0 +1,13 @@
+nook
+frontend/node_modules
+frontend/dist
+frontend/tsconfig.tsbuildinfo
+.env
+.DS_Store
+.stitch/
+design-options/
+config/config.yaml
+config/services.yaml
+config/bookmarks.yaml
+config/data/
+config/images/

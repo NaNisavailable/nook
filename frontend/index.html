@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Nook</title>
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <script>
+      (function () {
+        try {
+          var legacy = {
+            sunlit: 'paper',
+            editorial: 'paper',
+            heytea: 'paper',
+            obsidian: 'sidebar',
+            twilight: 'scenic',
+            'mountains-sea': 'scenic',
+            auckland: 'scenic',
+            'sunny-coast': 'scenic'
+          };
+          var allowed = ['paper', 'industrial', 'sidebar', 'code', 'desk', 'scenic', 'brutal', 'velvet'];
+          var saved = localStorage.getItem('nook-theme') || localStorage.getItem('homelab-dash-theme');
+          if (saved && legacy[saved]) saved = legacy[saved];
+          if (saved && allowed.indexOf(saved) !== -1) {
+            document.documentElement.setAttribute('data-theme', saved);
+          } else {
+            document.documentElement.setAttribute('data-theme', 'paper');
+          }
+          var rawPrefs = localStorage.getItem('nook-prefs') || localStorage.getItem('homelab-dash-prefs');
+          if (rawPrefs) {
+            var prefs = JSON.parse(rawPrefs);
+            if (prefs && prefs.showTitle === false) {
+              document.documentElement.setAttribute('data-hide-title', '1');
+            }
+            if (prefs && prefs.showDescription === false) {
+              document.documentElement.setAttribute('data-hide-desc', '1');
+            }
+            if (prefs && prefs.showHostStats === false) {
+              document.documentElement.setAttribute('data-hide-host', '1');
+            }
+            if (prefs && typeof prefs.scenicWallpaper === 'string' && prefs.scenicWallpaper.trim()) {
+              var safeUrl = prefs.scenicWallpaper.trim().replace(/['"\\()]/g, '');
+              document.documentElement.style.setProperty('--custom-wallpaper', "url('" + safeUrl + "')");
+            }
+            if (prefs && (prefs.scenicGlass === 'light' || prefs.scenicGlass === 'dark')) {
+              document.documentElement.setAttribute('data-scenic-glass', prefs.scenicGlass);
+            }
+          }
+        } catch (e) {
+          document.documentElement.setAttribute('data-theme', 'paper');
+        }
+      })();
+    </script>
+    <!--__INLINE_DATA__-->
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

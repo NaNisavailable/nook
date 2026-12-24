@@ -1,0 +1,48 @@
+# 服务分组配置（支持热重载：保存后无需重启容器）
+# - url_lan:    局域网访问时使用（如通过 192.168.1.10:12345 打开）
+# - url_remote: 远程访问时使用（如通过 https://home.example.com 打开）
+# - 外网服务或节点只需填写 url_remote，局域网模式下会自动回退到 url_remote
+# - container:  可选，填写 Docker 容器名以在卡片上显示实时运行状态
+# - komari_key: 可选，对应 Komari 节点名称（未配置 Komari 时卡片仍可正常点击，不显示空进度条）
+
+groups:
+  - name: "网络与基础设施"
+    icon: "/icons/nas.svg"
+    items:
+      - name: "NAS 管理"
+        icon: "/icons/dsm.svg"
+        description: "NAS 管理后台"
+        url_remote: "https://nas.example.com"
+        url_lan: "http://192.168.1.10:5000"
+      - name: "路由器"
+        icon: "/icons/openwrt.png"
+        description: "主路由 / 旁路由"
+        url_remote: "http://192.168.1.1"
+        url_lan: "http://192.168.1.1"
+
+  - name: "影音与自动化"
+    icon: "/icons/media.svg"
+    items:
+      - name: "Emby"
+        icon: "/icons/emby.png"
+        description: "影音媒体中心"
+        url_remote: "https://emby.example.com"
+        url_lan: "http://192.168.1.10:8096"
+        container: "emby"
+      - name: "Home Assistant"
+        icon: "/icons/home-assistant.png"
+        description: "智能家居中枢"
+        url_remote: "https://ha.example.com"
+        url_lan: "http://192.168.1.10:8123"
+        container: "homeassistant"
+
+  - name: "节点"
+    icon: "/icons/nodes.svg"
+    layout: "vps"
+    columns: 4
+    items:
+      - name: "节点示例"
+        icon: "/icons/HK.svg"
+        description: "Hong Kong · 500G"
+        url_remote: "https://monitor.example.com"
+        komari_key: "hk_node"
