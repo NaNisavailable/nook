@@ -2,14 +2,18 @@
 
 个人 NAS / Homelab 启动页：一个页面放下所有服务入口、书签、主机与 Docker 状态，打开即现。
 
-<!-- 截图占位：把截图放到 docs/screenshot.png 后取消下一行注释 -->
-<!-- ![Nook](docs/screenshot.png) -->
+![Nook paper 主题](docs/images/paper.svg)
+
+| scenic 壁纸主题 | sidebar 深色主题 |
+|---|---|
+| ![Nook scenic 主题](docs/images/scenic.svg) | ![Nook sidebar 主题](docs/images/sidebar.svg) |
 
 - **快**：Go 单二进制内嵌前端，首屏数据直接写进 HTML，打开零等待（见[速度](#速度)）
 - **局域网 / 远程自动切换**：在家用内网地址、出门用远程地址，每张卡片有小标签标明实际走哪条
 - **可选鉴权**：设一个环境变量即启用 Key 登录，不设就是无鉴权
 - **Docker 管理**：抽屉里看容器状态，可直接停止 / 重启
 - 8 套主题、全局直打搜索、主机与 Komari 节点监控、配置热重载
+- 站点名字可在设置里自定义（覆盖 `config.yaml` 的 `title`，清空回退），改完即时生效
 
 ## 快速开始
 
