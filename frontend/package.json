@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "test": "node --test src/lib/network.test.ts"
+    "test": "node --test src/lib/network.test.ts src/lib/search.test.ts"
   },
   "dependencies": {
     "lucide-react": "^0.475.0",

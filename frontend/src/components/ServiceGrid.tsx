@@ -124,7 +124,7 @@ function VpsNodeCard({
           <div className="bar-track">
             <div
               className={`bar-fill${level}`}
-              style={{ width: `${node.pct && node.pct !== '--' ? pct : 0}%` }}
+              style={{ transform: `scaleX(${(node.pct && node.pct !== '--' ? pct : 0) / 100})` }}
             />
           </div>
 

@@ -96,3 +96,23 @@ export function parseDirectUrl(raw: string): string | null {
 
   return null;
 }
+
+// Rank a local item (service/bookmark/container) against a query.
+// Lower is better; -1 means no match.
+//   0 name exactly equals query        ("x" -> "X")
+//   1 name starts with query           ("git" -> "GitHub")
+//   2 a word in the name starts with it ("hub" -> "Git Hub")
+//   3 name contains query              ("hub" -> "GitHub")
+//   4 description/group/url contains it (only for queries of 2+ chars,
+//     so a single letter does not match everything via its URL)
+export function rankMatch(name: string, extra: string, query: string): number {
+  const q = query.trim().toLowerCase();
+  if (!q) return -1;
+  const n = name.trim().toLowerCase();
+  if (n === q) return 0;
+  if (n.startsWith(q)) return 1;
+  if (n.split(/[^a-z0-9\u4e00-\u9fff]+/).some((w) => w.startsWith(q))) return 2;
+  if (n.includes(q)) return 3;
+  if (q.length >= 2 && extra.toLowerCase().includes(q)) return 4;
+  return -1;
+}

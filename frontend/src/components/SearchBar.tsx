@@ -19,6 +19,7 @@ import {
   getSearchProvider,
   parseDirectUrl,
   parsePrefixQuery,
+  rankMatch,
 } from '../lib/search';
 import { resolveServiceUrl } from '../lib/network';
 
@@ -49,8 +50,8 @@ interface SearchBarProps {
 
 const GROUP_LABELS: Record<UnifiedResult['group'], string> = {
   direct: '直达网址',
-  service: '服务',
-  bookmark: '书签',
+  service: '服务与书签',
+  bookmark: '服务与书签',
   docker: 'Docker 容器',
   suggest: '搜索建议',
   web: '网页搜索',
@@ -144,56 +145,75 @@ export function SearchBar({
       });
     }
 
+    // Services and bookmarks share one ranked list so an exact name match
+    // (e.g. "x" -> X) always beats a loose description/URL match.
+    const local: { rank: number; order: number; result: UnifiedResult }[] = [];
+    let order = 0;
     for (const grp of services) {
       for (const item of grp.items) {
-        const hay = `${item.name} ${item.description ?? ''} ${grp.name} ${item.url_lan ?? ''} ${item.url_remote ?? ''}`.toLowerCase();
-        if (hay.includes(q)) {
+        const rank = rankMatch(item.name, `${item.description ?? ''} ${grp.name} ${item.url_lan ?? ''} ${item.url_remote ?? ''}`, q);
+        if (rank >= 0) {
           const resolved = resolveServiceUrl(item, mode);
-          list.push({
-            key: `svc-${grp.name}-${item.name}`,
-            group: 'service',
-            title: item.name,
-            subtitle: item.description || grp.name,
-            badge: resolved.usedMode === 'lan' ? '局域网' : '远程',
-            icon: item.icon,
-            action: () => navigate(resolved.url),
+          local.push({
+            rank, order: order++,
+            result: {
+              key: `svc-${grp.name}-${item.name}`,
+              group: 'service',
+              title: item.name,
+              subtitle: item.description || grp.name,
+              badge: resolved.usedMode === 'lan' ? '局域网' : '远程',
+              icon: item.icon,
+              action: () => navigate(resolved.url),
+            },
           });
         }
       }
     }
-
     for (const grp of bookmarks) {
       for (const item of grp.items) {
-        if (`${item.name} ${grp.name} ${item.url}`.toLowerCase().includes(q)) {
-          list.push({
-            key: `bm-${grp.name}-${item.name}`,
-            group: 'bookmark',
-            title: item.name,
-            subtitle: item.url,
-            badge: grp.name,
-            icon: item.icon,
-            action: () => navigate(item.url),
+        const rank = rankMatch(item.name, `${grp.name} ${item.url}`, q);
+        if (rank >= 0) {
+          local.push({
+            rank, order: order++,
+            result: {
+              key: `bm-${grp.name}-${item.name}`,
+              group: 'bookmark',
+              title: item.name,
+              subtitle: item.url,
+              badge: grp.name,
+              icon: item.icon,
+              action: () => navigate(item.url),
+            },
           });
         }
       }
     }
+    local.sort((a, b) => a.rank - b.rank || a.order - b.order);
+    list.push(...local.map((e) => e.result));
 
-    for (const c of containers) {
-      if (`${c.name} ${c.image}`.toLowerCase().includes(q)) {
-        list.push({
-          key: `dk-${c.id}`,
-          group: 'docker',
-          title: c.name,
-          subtitle: `${c.status} · ${c.image}`,
-          badge: c.state === 'running' ? `${c.cpu_pct.toFixed(1)}%` : c.state,
-          state: c.state,
-          action: () => {
-            setFocused(false);
-            onOpenDocker();
+    const docker: { rank: number; order: number; result: UnifiedResult }[] = [];
+    containers.forEach((c, i) => {
+      const rank = rankMatch(c.name, c.image, q);
+      if (rank >= 0) {
+        docker.push({
+          rank, order: i,
+          result: {
+            key: `dk-${c.id}`,
+            group: 'docker',
+            title: c.name,
+            subtitle: `${c.status} · ${c.image}`,
+            badge: c.state === 'running' ? `${c.cpu_pct.toFixed(1)}%` : c.state,
+            state: c.state,
+            action: () => {
+              setFocused(false);
+              onOpenDocker();
+            },
           },
         });
       }
-    }
+    });
+    docker.sort((a, b) => a.rank - b.rank || a.order - b.order);
+    list.push(...docker.map((e) => e.result));
 
     for (const s of suggestions.slice(0, 4)) {
       if (s.toLowerCase() !== q) {
@@ -298,8 +318,9 @@ export function SearchBar({
       {showDropdown && (
         <div className="search-dropdown" role="listbox">
           {results.map((r, idx) => {
-            const showHeader = r.group !== lastGroup;
-            lastGroup = r.group;
+            const headerKey = r.group === 'bookmark' ? 'service' : r.group;
+            const showHeader = headerKey !== lastGroup;
+            lastGroup = headerKey;
             return (
               <div key={r.key}>
                 {showHeader && (

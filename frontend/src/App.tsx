@@ -379,7 +379,7 @@ export function App() {
             <div className="bar-track">
               <div
                 className={`bar-fill${num >= 80 ? ' warn' : ''}`}
-                style={{ width: `${host?.available ? Math.min(100, num) : 0}%` }}
+                style={{ transform: `scaleX(${(host?.available ? Math.min(100, num) : 0) / 100})` }}
               />
             </div>
           </div>
@@ -525,7 +525,7 @@ export function App() {
                     <div className="bar-track">
                       <div
                         className={`bar-fill${num >= 80 ? ' warn' : ''}`}
-                        style={{ width: `${host?.available ? Math.min(100, num) : 0}%` }}
+                        style={{ transform: `scaleX(${(host?.available ? Math.min(100, num) : 0) / 100})` }}
                       />
                     </div>
                   </div>
