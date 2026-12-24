@@ -60,10 +60,10 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/health", s.handleHealth)
 	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
-	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
+	mux.Handle("POST /api/auth/logout", requireCSRFHeader(http.HandlerFunc(s.handleLogout)))
 	mux.Handle("GET /api/bootstrap", s.requireAuth(http.HandlerFunc(s.handleBootstrap)))
 	mux.Handle("GET /api/telemetry", s.requireAuth(http.HandlerFunc(s.handleTelemetry)))
-	mux.Handle("POST /api/docker/{id}/{action}", s.requireAuth(http.HandlerFunc(s.handleDockerAction)))
+	mux.Handle("POST /api/docker/{id}/{action}", s.requireAuth(requireCSRFHeader(http.HandlerFunc(s.handleDockerAction))))
 	mux.Handle("GET /api/suggest", s.requireAuth(http.HandlerFunc(s.handleSuggest)))
 
 	mux.Handle("/icons/", s.requireAuth(s.dirHandler("icons", "private, max-age=2592000")))
@@ -72,6 +72,20 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/", s.handleSPA)
 
 	return gzipMiddleware(mux)
+}
+
+// requireCSRFHeader blocks cross-port CSRF: SameSite=Lax ignores ports, so
+// another service on the same NAS could otherwise POST with our cookie.
+// A custom header forces a CORS preflight that simple cross-origin forms
+// cannot satisfy.
+func requireCSRFHeader(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Requested-With") != "nook" {
+			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "missing X-Requested-With header"})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) dirHandler(subdir, cacheControl string) http.Handler {
@@ -216,7 +230,7 @@ func (s *Server) renderIndexHTML(w http.ResponseWriter, r *http.Request) bool {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("ETag", etag)
-	w.Header().Add("Vary", "Accept-Encoding, Cookie")
+	w.Header().Add("Vary", "Cookie")
 
 	if match := r.Header.Get("If-None-Match"); match == "*" ||
 		strings.TrimPrefix(match, "W/") == strings.TrimPrefix(etag, "W/") {

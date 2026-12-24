@@ -26,7 +26,7 @@ func TestEnvOnlyConfig(t *testing.T) {
 	t.Setenv("KOMARI_API_KEY", "env-key")
 	p := NewPoller(func() config.KomariConfig {
 		// config.yaml url/api_key must be ignored; interval is kept.
-		return config.KomariConfig{URL: "https://yaml.example.com", APIKey: "yaml-key", PollIntervalSeconds: 60}
+		return config.KomariConfig{PollIntervalSeconds: 60}
 	})
 	eff := p.EffectiveConfig()
 	if !eff.Enabled || eff.URL != "https://env.example.com" || eff.APIKey != "env-key" || eff.PollIntervalSeconds != 60 {
@@ -38,7 +38,7 @@ func TestNoEnvDisabled(t *testing.T) {
 	t.Setenv("KOMARI_URL", "")
 	t.Setenv("KOMARI_API_KEY", "")
 	p := NewPoller(func() config.KomariConfig {
-		return config.KomariConfig{Enabled: true, URL: "https://yaml.example.com", APIKey: "yaml-key"}
+		return config.KomariConfig{}
 	})
 	if eff := p.EffectiveConfig(); eff.Enabled || eff.URL != "" || eff.APIKey != "" {
 		t.Fatalf("without env komari must be disabled: %+v", eff)

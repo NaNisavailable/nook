@@ -400,7 +400,7 @@ export function SettingsPopover({
                   type="button"
                   className="settings-logout-btn"
                   onClick={async () => {
-                    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+                    await fetch('/api/auth/logout', { method: 'POST', headers: { 'X-Requested-With': 'nook' } }).catch(() => {});
                     window.location.reload();
                   }}
                 >

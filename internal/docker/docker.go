@@ -136,6 +136,11 @@ func (p *Poller) Action(ctx context.Context, id, action string) error {
 	if !containerIDPattern.MatchString(id) {
 		return fmt.Errorf("invalid container id")
 	}
+	// Refuse to stop/restart ourselves: in a container the hostname is
+	// the short container ID by default.
+	if hn, err := os.Hostname(); err == nil && len(hn) >= 12 && strings.HasPrefix(id, hn) {
+		return fmt.Errorf("refusing to %s the Nook container itself", action)
+	}
 	// Stop/restart can take up to the grace period; the poll client's 2s
 	// timeout is too short, so use a dedicated client for actions.
 	client := &http.Client{Transport: p.client.Transport, Timeout: 30 * time.Second}

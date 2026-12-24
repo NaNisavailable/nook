@@ -173,6 +173,7 @@ export function App() {
     const poll = async () => {
       try {
         const res = await fetch('/api/telemetry', { cache: 'no-store' });
+        if (res.status === 401) { window.location.reload(); return; }
         if (!res.ok) return;
         const data = (await res.json()) as TelemetryResponse;
         if (active) setTelemetry(data);

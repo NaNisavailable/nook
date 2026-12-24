@@ -78,3 +78,32 @@ func TestLoginRejectsWrongKey(t *testing.T) {
 		t.Fatal("wrong key must not set a cookie")
 	}
 }
+
+func TestClientIPForwarded(t *testing.T) {
+	req := httptest.NewRequest("POST", "/api/auth/login", nil)
+	req.RemoteAddr = "172.17.0.1:1234" // reverse proxy on private net
+	req.Header.Set("X-Forwarded-For", "203.0.113.9, 172.17.0.1")
+	if got := clientIP(req); got != "203.0.113.9" {
+		t.Errorf("proxied clientIP = %q", got)
+	}
+	req.RemoteAddr = "203.0.113.10:1234" // direct public peer: ignore spoofed XFF
+	if got := clientIP(req); got != "203.0.113.10" {
+		t.Errorf("direct clientIP = %q", got)
+	}
+}
+
+func TestCSRFHeaderRequired(t *testing.T) {
+	h := requireCSRFHeader(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) }))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("POST", "/api/docker/x/stop", nil))
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("no header: got %d", rec.Code)
+	}
+	req := httptest.NewRequest("POST", "/api/docker/x/stop", nil)
+	req.Header.Set("X-Requested-With", "nook")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Errorf("with header: got %d", rec.Code)
+	}
+}

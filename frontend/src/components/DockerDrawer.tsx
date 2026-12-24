@@ -19,12 +19,13 @@ export function DockerDrawer({ open, onClose, docker, onRefresh }: DockerDrawerP
 
   const runAction = async (id: string, name: string, action: 'stop' | 'restart') => {
     if (busy[id]) return;
-    if (action === 'stop' && !window.confirm(`停止容器「${name}」？`)) return;
+    if (action === 'stop' && !window.confirm(`停止容器「${name}」？${name === 'nook' ? '这是 Nook 自身，停掉后页面将无法访问！' : ''}`)) return;
     setBusy((prev) => ({ ...prev, [id]: action }));
     setActionError(null);
     try {
       const res = await fetch(`/api/docker/${encodeURIComponent(id)}/${action}`, {
         method: 'POST',
+        headers: { 'X-Requested-With': 'nook' },
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.ok) {
@@ -134,7 +135,7 @@ export function DockerDrawer({ open, onClose, docker, onRefresh }: DockerDrawerP
               当前未连接到 Docker Socket。
               <br />
               部署到群晖时挂载 <code>/var/run/docker.sock:/var/run/docker.sock:ro</code>{' '}
-              即可实时查看容器状态、CPU / 内存占用，并停止 / 重启容器。
+              即可实时查看容器状态、CPU / 内存占用，并停止 / 重启容器。注意：挂载的 :ro 只限制文件写入，不限制 Docker API 的写操作，能访问 Nook 的人就能停容器，请配合 NOOK_AUTH_KEY 使用。
             </div>
           ) : list.length === 0 ? (
             <div className="empty-state">没有匹配的容器。</div>

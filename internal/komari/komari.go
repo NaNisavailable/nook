@@ -70,12 +70,23 @@ func NewPoller(cfgGetter func() config.KomariConfig) *Poller {
 // EffectiveConfig: URL and API key come only from KOMARI_URL /
 // KOMARI_API_KEY env (.env). config.yaml still provides poll interval
 // and insecure_skip_verify; its url/api_key fields are ignored.
-func (p *Poller) EffectiveConfig() config.KomariConfig {
+type effectiveConfig struct {
+	Enabled             bool
+	URL                 string
+	APIKey              string
+	InsecureSkipVerify  bool
+	PollIntervalSeconds int
+}
+
+func (p *Poller) EffectiveConfig() effectiveConfig {
 	cfg := p.cfgGetter()
-	cfg.URL = p.envURL
-	cfg.APIKey = p.envAPIKey
-	cfg.Enabled = p.envURL != "" && p.envAPIKey != ""
-	return cfg
+	return effectiveConfig{
+		Enabled:             p.envURL != "" && p.envAPIKey != "",
+		URL:                 p.envURL,
+		APIKey:              p.envAPIKey,
+		InsecureSkipVerify:  cfg.InsecureSkipVerify,
+		PollIntervalSeconds: cfg.PollIntervalSeconds,
+	}
 }
 
 func (p *Poller) Start(ctx context.Context) {
@@ -138,7 +149,7 @@ type rawStatus struct {
 	NetTotalDown int64  `json:"net_total_down"`
 }
 
-func (p *Poller) fetchRPC(ctx context.Context, cfg config.KomariConfig) (Snapshot, error) {
+func (p *Poller) fetchRPC(ctx context.Context, cfg effectiveConfig) (Snapshot, error) {
 	tr := &http.Transport{
 		TLSClientConfig: &tls.Config{InsecureSkipVerify: cfg.InsecureSkipVerify}, //nolint:gosec
 	}

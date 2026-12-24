@@ -49,12 +49,11 @@ type DockerConfig struct {
 
 // KomariConfig: URL/APIKey are filled from KOMARI_URL/KOMARI_API_KEY env only;
 // config.yaml values for url/api_key are ignored.
+// KomariConfig: URL/API key come only from KOMARI_URL / KOMARI_API_KEY
+// env (.env); config.yaml only tunes polling.
 type KomariConfig struct {
-	Enabled             bool   `yaml:"enabled"`
-	URL                 string `yaml:"url"`
-	APIKey              string `yaml:"api_key"`
-	InsecureSkipVerify  bool   `yaml:"insecure_skip_verify"`
-	PollIntervalSeconds int    `yaml:"poll_interval_seconds"`
+	InsecureSkipVerify  bool `yaml:"insecure_skip_verify"`
+	PollIntervalSeconds int  `yaml:"poll_interval_seconds"`
 }
 
 type ServicesFile struct {
@@ -138,12 +137,10 @@ func defaultAppConfig() AppConfig {
 			PollIntervalSeconds: 3,
 		},
 		Docker: DockerConfig{
-			Enabled:             true,
 			Socket:              "/var/run/docker.sock",
 			PollIntervalSeconds: 5,
 		},
 		Komari: KomariConfig{
-			Enabled:             true,
 			InsecureSkipVerify:  true,
 			PollIntervalSeconds: 300,
 		},

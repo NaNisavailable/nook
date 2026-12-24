@@ -39,10 +39,6 @@ docker:
   poll_interval_seconds: 5
 
 komari:
-  # 也可直接在网页右上角「设置 → 节点探针 (Komari)」中填写 URL 和 API Key
-  enabled: false
-  url: ""
-  api_key: "${KOMARI_API_KEY}"
+  # URL 和 API Key 只从 .env 的 KOMARI_URL / KOMARI_API_KEY 读取，这里只调轮询
   insecure_skip_verify: false
   poll_interval_seconds: 300
-  fallback_file: "data/komari.json"
