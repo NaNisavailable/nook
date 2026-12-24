@@ -11,3 +11,6 @@ config/services.yaml
 config/bookmarks.yaml
 config/data/
 config/images/
+
+# 本地 compose 不进 git，由 docker-compose.example.yml 复制创建
+docker-compose.yml

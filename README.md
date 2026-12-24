@@ -21,13 +21,14 @@
 git clone https://github.com/NaNisavailable/nook.git
 cd nook
 cp config.example/*.yaml config/   # 复制配置模板（config/icons 是内置图标，别删）
+cp docker-compose.example.yml docker-compose.yml   # compose 自己创建，不进 git
 cp .env.example .env               # 必填：本地变量（鉴权 Key 等）放这里，不进 git；没有 .env 容器起不来
 docker compose up -d --build
 ```
 
 打开 `http://<你的IP>:12345`。改 `config/` 下的 YAML 保存即生效，不用重启。
 
-更新：`git pull && docker compose up -d --build`。你的变量在 `.env`、配置在 `config/`，都不进 git，pull 不会覆盖。
+更新：`git pull && docker compose up -d --build`。`docker-compose.yml`、`.env`、`config/` 都不进 git，你改的端口 / 路径 / 网络和变量 pull 都不会覆盖。
 
 ## 配置
 
