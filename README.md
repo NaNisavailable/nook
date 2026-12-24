@@ -105,5 +105,5 @@ NOOK_AUTH_KEY=请换成一串足够长的随机字符
 
 - **主题**：右上角设置切换，8 套（含自定义壁纸：图片放 `config/images/`，设置里填 `/custom-wallpapers/文件名`，或填外部 URL）。
 - **搜索**：页面任意位置直接打字（或按 `/`）聚焦搜索，同时搜服务、书签、容器；`@g`/`@b`/`@ddg`/`@bd`/`@gh` 切搜索引擎。
-- **Komari 节点探针**：「设置 → 节点探针 (Komari)」填 URL 与 API Key 即可，Key 以 0600 权限存 `config/data/`，接口不回显明文；也可写 `config.yaml` + `.env` 的 `KOMARI_API_KEY`。节点卡片用分组 `layout: "vps"` + 条目 `komari_key`。
+- **Komari 节点探针**：「设置 → 节点探针 (Komari)」填 URL 与 API Key 即可，Key 以 0600 权限存 `config/data/`，接口不回显明文；也可写 `.env` 的 `KOMARI_URL` + `KOMARI_API_KEY`。优先级：设置界面 > `.env` 环境变量 > `config.yaml`。节点卡片用分组 `layout: "vps"` + 条目 `komari_key`。
 - **本地编译**（不用 Docker）：需 Go 1.24+ 与 Node 22+，`make build` 后 `PORT=8080 CONFIG_DIR=./config ./nook`。

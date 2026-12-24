@@ -84,3 +84,27 @@ func TestOverridePersistenceAndMasking(t *testing.T) {
 		t.Fatalf("unexpected reloaded effective config: %+v", eff)
 	}
 }
+
+func TestEnvFallbackPriority(t *testing.T) {
+	t.Setenv("KOMARI_URL", "https://env.example.com/")
+	t.Setenv("KOMARI_API_KEY", "env-key")
+	dir := t.TempDir()
+	p := NewPoller(dir, func() config.KomariConfig {
+		return config.KomariConfig{Enabled: false, URL: "https://yaml.example.com", APIKey: "yaml-key"}
+	})
+
+	// Env beats config.yaml.
+	eff := p.EffectiveConfig()
+	if !eff.Enabled || eff.URL != "https://env.example.com" || eff.APIKey != "env-key" {
+		t.Fatalf("env fallback not applied: %+v", eff)
+	}
+
+	// Settings UI override beats env.
+	if err := p.UpdateOverride(context.Background(), "https://ui.example.com", "ui-key"); err != nil {
+		t.Fatalf("UpdateOverride failed: %v", err)
+	}
+	eff = p.EffectiveConfig()
+	if eff.URL != "https://ui.example.com" || eff.APIKey != "ui-key" {
+		t.Fatalf("override should beat env: %+v", eff)
+	}
+}

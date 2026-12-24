@@ -62,6 +62,8 @@ type Status struct {
 type Poller struct {
 	cfgGetter func() config.KomariConfig
 	configDir string
+	envURL    string
+	envAPIKey string
 	mu        sync.RWMutex
 	snapshot  Snapshot
 	override  OverrideConfig
@@ -73,6 +75,8 @@ func NewPoller(configDir string, cfgGetter func() config.KomariConfig) *Poller {
 	return &Poller{
 		configDir: configDir,
 		cfgGetter: cfgGetter,
+		envURL:    strings.TrimRight(strings.TrimSpace(os.Getenv("KOMARI_URL")), "/"),
+		envAPIKey: strings.TrimSpace(os.Getenv("KOMARI_API_KEY")),
 		snapshot: Snapshot{
 			Source: "empty",
 			Nodes:  map[string]NodeEntry{},
@@ -103,12 +107,22 @@ func (p *Poller) LoadOverride() error {
 	return nil
 }
 
+// EffectiveConfig resolves Komari settings with priority:
+// settings UI override > KOMARI_URL/KOMARI_API_KEY env > config.yaml.
 func (p *Poller) EffectiveConfig() config.KomariConfig {
 	cfg := p.cfgGetter()
 	p.mu.RLock()
 	ov := p.override
 	p.mu.RUnlock()
 
+	if p.envURL != "" {
+		cfg.URL = p.envURL
+		cfg.Enabled = true
+	}
+	if p.envAPIKey != "" {
+		cfg.APIKey = p.envAPIKey
+		cfg.Enabled = true
+	}
 	if u := strings.TrimSpace(ov.URL); u != "" {
 		cfg.URL = u
 		cfg.Enabled = true
