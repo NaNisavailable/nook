@@ -596,13 +596,23 @@ main {
   color: var(--ink-3);
 }
 
-.service-badge-remote {
+.service-badge-mode {
   font-family: var(--font-sans);
   font-size: 0.64rem;
   padding: 0.08rem 0.34rem;
   border-radius: 999px;
   background: var(--surface-subtle);
   color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.vps-top .service-meta {
+  position: static;
+}
+
+.service-badge-mode.is-fallback {
+  color: var(--accent, var(--ink-1));
+  box-shadow: inset 0 0 0 1px var(--line, currentColor);
 }
 
 /* VPS Card */
@@ -1254,7 +1264,7 @@ main {
 }
 
 :root[data-hide-title='1'][data-hide-desc='1'] .service-body,
-:root[data-hide-title='1'][data-hide-desc='1'] .service-badge-remote {
+:root[data-hide-title='1'][data-hide-desc='1'] .service-badge-mode {
   display: none;
 }
 

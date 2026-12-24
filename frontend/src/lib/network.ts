@@ -18,15 +18,16 @@ function isPrivateHostname(host: string): boolean {
   return false;
 }
 
-export function detectClientNetworkMode(serverHint?: NetworkMode): NetworkMode {
-  if (typeof window !== 'undefined') {
-    const host = window.location.hostname.toLowerCase();
-    if (host.endsWith('.nas') || host.endsWith('.ts.net')) {
-      return 'remote';
-    }
-    if (isPrivateHostname(host)) {
-      return 'lan';
-    }
+export function detectNetworkModeForHost(
+  hostname: string,
+  serverHint?: NetworkMode
+): NetworkMode {
+  const host = hostname.trim().toLowerCase();
+  if (host.endsWith('.nas') || host.endsWith('.ts.net')) {
+    return 'remote';
+  }
+  if (host && isPrivateHostname(host)) {
+    return 'lan';
   }
   if (serverHint === 'lan' || serverHint === 'remote') {
     return serverHint;
@@ -34,10 +35,28 @@ export function detectClientNetworkMode(serverHint?: NetworkMode): NetworkMode {
   return 'remote';
 }
 
+export function detectClientNetworkMode(serverHint?: NetworkMode): NetworkMode {
+  const host = typeof window !== 'undefined' ? window.location.hostname : '';
+  return detectNetworkModeForHost(host, serverHint);
+}
+
+// Manual override is bound to the hostname it was set on: switching the
+// entry point (e.g. 192.168.x -> home.nas) re-runs auto detection instead
+// of sticking to a mode chosen for a different host.
 export function readModeOverride(): NetworkMode | null {
   try {
     const raw = sessionStorage.getItem(MODE_OVERRIDE_KEY);
-    return raw === 'lan' || raw === 'remote' ? raw : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { host?: unknown; mode?: unknown };
+    const host = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
+    if (
+      parsed.host === host &&
+      (parsed.mode === 'lan' || parsed.mode === 'remote')
+    ) {
+      return parsed.mode;
+    }
+    sessionStorage.removeItem(MODE_OVERRIDE_KEY);
+    return null;
   } catch {
     return null;
   }
@@ -48,7 +67,8 @@ export function saveModeOverride(mode: NetworkMode | null): void {
     if (mode === null) {
       sessionStorage.removeItem(MODE_OVERRIDE_KEY);
     } else {
-      sessionStorage.setItem(MODE_OVERRIDE_KEY, mode);
+      const host = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
+      sessionStorage.setItem(MODE_OVERRIDE_KEY, JSON.stringify({ host, mode }));
     }
   } catch {
     // ignore storage errors

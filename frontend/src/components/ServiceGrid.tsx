@@ -46,6 +46,28 @@ function ServiceIcon({ src, name }: { src?: string; name: string }) {
   );
 }
 
+function ModeBadge({
+  usedMode,
+  isFallback,
+}: {
+  usedMode: NetworkMode;
+  isFallback: boolean;
+}) {
+  const label = usedMode === 'lan' ? '局域网' : '远程';
+  return (
+    <span
+      className={`service-badge-mode${isFallback ? ' is-fallback' : ''}`}
+      title={
+        isFallback
+          ? `未填写${usedMode === 'lan' ? '远程' : '局域网'}地址，回退使用${label}地址`
+          : `使用${label}地址`
+      }
+    >
+      {label}
+    </span>
+  );
+}
+
 function VpsNodeCard({
   item,
   node,
@@ -57,7 +79,7 @@ function VpsNodeCard({
   mode: NetworkMode;
   openInNewTab: boolean;
 }) {
-  const { url } = resolveServiceUrl(item, mode);
+  const { url, usedMode, isFallback } = resolveServiceUrl(item, mode);
   const pct = parsePct(node?.pct);
   const online = node ? node.online !== false && node.used !== '离线' : undefined;
   const isWarn = pct >= 75;
@@ -75,10 +97,13 @@ function VpsNodeCard({
           {item.icon && <img src={item.icon} alt="" className="vps-flag" loading="lazy" />}
           <span className="vps-name">{item.name}</span>
         </div>
-        <span
+        <span className="service-meta">
+          <ModeBadge usedMode={usedMode} isFallback={isFallback} />
+          <span
           className={`status-dot${online === false ? ' err' : online === undefined ? ' muted' : ''}`}
           title={online === false ? '离线' : online === true ? '在线' : '暂无状态'}
-        />
+          />
+        </span>
       </div>
 
       <div className="vps-sub">{item.description}</div>
@@ -157,7 +182,7 @@ export function ServiceGrid({
               ) : (
                 <div className={`service-grid ${colClass}`}>
                   {grp.items.map((item) => {
-                    const { url, isFallback } = resolveServiceUrl(item, mode);
+                    const { url, usedMode, isFallback } = resolveServiceUrl(item, mode);
                     const container = item.container
                       ? containersByName.get(item.container.toLowerCase())
                       : undefined;
@@ -184,9 +209,7 @@ export function ServiceGrid({
                         </div>
 
                         <span className="service-meta">
-                          {isFallback && mode === 'lan' && (
-                            <span className="service-badge-remote">远程</span>
-                          )}
+                          <ModeBadge usedMode={usedMode} isFallback={isFallback} />
                           {container ? (
                             <span
                               className={`status-dot${isRunning ? '' : ' err'}`}

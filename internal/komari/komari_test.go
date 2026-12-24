@@ -23,7 +23,15 @@ func TestNodeKeyAndFallback(t *testing.T) {
 		t.Errorf("NodeKey zgo_de = %q", got)
 	}
 
-	p := NewPoller(filepath.Join("..", "..", "config"), func() config.KomariConfig {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "data"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fixture := `{"nodes":{"ciallo_de":{"used":"1.00 GB","rem":"9.00 GB","pct":"10%","summary":"ok"}}}`
+	if err := os.WriteFile(filepath.Join(dir, "data", "komari.json"), []byte(fixture), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p := NewPoller(dir, func() config.KomariConfig {
 		return config.KomariConfig{Enabled: true, FallbackFile: "data/komari.json"}
 	})
 	snap, err := p.loadFallback()

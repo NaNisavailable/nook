@@ -1,12 +1,15 @@
 package config
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
 func TestDetectNetworkMode(t *testing.T) {
-	store, err := NewStore(filepath.Join("..", "..", "config"))
+	store, err := NewStore(t.TempDir())
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
@@ -36,8 +39,22 @@ func TestDetectNetworkMode(t *testing.T) {
 	}
 }
 
-func TestConfigLoadsMigratedServicesAndBookmarks(t *testing.T) {
-	store, err := NewStore(filepath.Join("..", "..", "config"))
+func TestConfigLoadsServicesAndBookmarks(t *testing.T) {
+	dir := t.TempDir()
+	var svc, bm strings.Builder
+	svc.WriteString("groups:\n")
+	bm.WriteString("groups:\n")
+	for i := 1; i <= 5; i++ {
+		fmt.Fprintf(&svc, "  - name: \"group-%d\"\n    items:\n      - name: \"svc-%d\"\n        url_lan: \"http://192.168.1.%d\"\n        url_remote: \"https://svc-%d.example.com\"\n", i, i, 10+i, i)
+		fmt.Fprintf(&bm, "  - name: \"bm-%d\"\n    items:\n      - name: \"link-%d\"\n        url: \"https://example.com/%d\"\n", i, i, i)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "services.yaml"), []byte(svc.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "bookmarks.yaml"), []byte(bm.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	store, err := NewStore(dir)
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
