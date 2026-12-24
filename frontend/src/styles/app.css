@@ -568,6 +568,7 @@ main {
 }
 
 .service-title {
+  min-width: 0;
   font-size: 0.88rem;
   font-weight: 500;
   color: var(--ink-1);
@@ -585,9 +586,6 @@ main {
 }
 
 .service-meta {
-  position: absolute;
-  top: 9px;
-  right: 10px;
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
@@ -596,13 +594,26 @@ main {
   color: var(--ink-3);
 }
 
+/* Service cards: status dot top-right, mode badge bottom-right aligned with
+   the description row. In-flow (not absolute) so long titles truncate
+   before the badge instead of sliding underneath it. */
+.service-card .service-meta {
+  flex-direction: column-reverse;
+  align-items: flex-end;
+  justify-content: space-between;
+  align-self: stretch;
+  flex-shrink: 0;
+  padding: 0.1rem 0;
+}
+
 .service-badge-mode {
   font-family: var(--font-sans);
-  font-size: 0.64rem;
-  padding: 0.08rem 0.34rem;
+  font-size: 0.58rem;
+  line-height: 1.35;
+  padding: 0.02rem 0.28rem;
   border-radius: 999px;
   background: var(--surface-subtle);
-  color: var(--ink-2);
+  color: var(--ink-3);
   white-space: nowrap;
 }
 
@@ -1269,8 +1280,11 @@ main {
 }
 
 :root[data-hide-title='1'][data-hide-desc='1'] .service-meta {
+  position: absolute;
   top: 5px;
   right: 5px;
+  align-self: auto;
+  padding: 0;
 }
 
 :root[data-hide-title='1'][data-hide-desc='1'] .service-card::after {
