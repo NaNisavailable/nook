@@ -107,13 +107,13 @@ function VpsNodeCard({
             />
           )}
           <span className="vps-name">{item.name}</span>
+          <span
+            className={`status-dot${online === false ? ' err' : online === undefined ? ' muted' : ''}`}
+            title={online === false ? '离线' : online === true ? '在线' : '暂无状态'}
+          />
         </div>
         <span className="service-meta">
           <ModeBadge usedMode={usedMode} isFallback={isFallback} />
-          <span
-          className={`status-dot${online === false ? ' err' : online === undefined ? ' muted' : ''}`}
-          title={online === false ? '离线' : online === true ? '在线' : '暂无状态'}
-          />
         </span>
       </div>
 
