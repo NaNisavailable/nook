@@ -229,8 +229,9 @@ button.pill:active {
 
 /* Search Row (directly beneath topbar — no bulky hero clock) */
 .search-row {
-  position: relative;
-  z-index: 20;
+  position: sticky;
+  top: 12px;
+  z-index: 40;
   width: 100%;
 }
 

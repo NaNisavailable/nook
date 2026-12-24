@@ -227,14 +227,14 @@ export function App() {
 
       if (e.key === '/') {
         e.preventDefault();
-        searchInputRef.current?.focus();
+        searchInputRef.current?.focus({ preventScroll: true });
         return;
       }
 
       if (e.isComposing || e.key === 'Process' || (e.key.length === 1 && e.key !== ' ')) {
         // Focus synchronously without preventDefault so the browser inserts the
         // first keystroke (and handles IME composition) natively once.
-        searchInputRef.current?.focus();
+        searchInputRef.current?.focus({ preventScroll: true });
       }
     };
     window.addEventListener('keydown', onKeyDown);

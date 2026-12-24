@@ -251,7 +251,7 @@ export function SearchBar({
                   onClick={() => {
                     setProviderId(p.id);
                     setEngineOpen(false);
-                    inputRef.current?.focus();
+                    inputRef.current?.focus({ preventScroll: true });
                   }}
                 >
                   <Globe size={14} />
