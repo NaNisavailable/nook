@@ -5,13 +5,14 @@ services:
     restart: unless-stopped
     ports:
       - "12345:8080"
+    # 本地变量放 .env（不进 git，pull 不会覆盖）；没有 .env 也不报错
+    env_file:
+      - path: .env
+        required: false
     environment:
       - TZ=Asia/Shanghai
       - PORT=8080
       - CONFIG_DIR=/config
-      # 可选：设置后启用访问 Key 鉴权（未设置则无鉴权）
-      # - NOOK_AUTH_KEY=change-me-to-a-long-random-key
-      - KOMARI_API_KEY=${KOMARI_API_KEY:-}
     volumes:
       - ./config:/config
       - /var/run/docker.sock:/var/run/docker.sock:ro

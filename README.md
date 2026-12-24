@@ -17,12 +17,13 @@
 git clone https://github.com/NaNisavailable/nook.git
 cd nook
 cp config.example/*.yaml config/   # 复制配置模板（config/icons 是内置图标，别删）
+cp .env.example .env               # 可选：本地变量（鉴权 Key 等）放这里，不进 git
 docker compose up -d --build
 ```
 
 打开 `http://<你的IP>:12345`。改 `config/` 下的 YAML 保存即生效，不用重启。
 
-更新：`git pull && docker compose up -d --build`
+更新：`git pull && docker compose up -d --build`。你的变量在 `.env`、配置在 `config/`，都不进 git，pull 不会覆盖。
 
 ## 配置
 
@@ -71,17 +72,18 @@ groups:
 
 ## 鉴权（可选）
 
-在 `docker-compose.yml` 里取消注释并填一串长随机字符：
+在 `.env` 里填一串长随机字符（没有就先 `cp .env.example .env`），然后重启容器：
 
-```yaml
-    environment:
-      - NOOK_AUTH_KEY=请换成一串足够长的随机字符
+```bash
+NOOK_AUTH_KEY=请换成一串足够长的随机字符
 ```
+
+`.env` 不进 git，`git pull` 更新 compose 也不会冲掉你的 Key。
 
 - 不设 = 无鉴权，和旧版一致。
 - 设了之后，未登录只看到一个极轻的验证页（不加载 App、不下发任何服务数据）；输 Key 时可选保持登录 1 天 / 7 天（默认）/ 30 天 / 永久。
 - 所有接口（含 Docker 停止 / 重启）都要求登录；退出在「设置 → 账户」。
-- 改掉或删掉 `NOOK_AUTH_KEY` 并重启容器，即可换 Key（旧登录随之失效）或关闭鉴权。
+- 改掉或删掉 `.env` 里的 `NOOK_AUTH_KEY` 并重启容器，即可换 Key（旧登录随之失效）或关闭鉴权。
 - 连续输错 5 次限速 10 分钟。公网访问请放在 HTTPS 反向代理之后（局域网 HTTP 下 Cookie 不带 Secure）。
 
 ## Docker 控制
