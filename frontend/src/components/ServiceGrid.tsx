@@ -85,7 +85,7 @@ function VpsNodeCard({
   const { url, usedMode, isFallback } = resolveServiceUrl(item, mode);
   const pct = parsePct(node?.pct);
   const online = node ? node.online !== false && node.used !== '离线' : undefined;
-  const isWarn = pct >= 75;
+  const level = pct >= 90 ? ' danger' : pct >= 70 ? ' warn' : '';
 
   return (
     <a
@@ -123,7 +123,7 @@ function VpsNodeCard({
         <>
           <div className="bar-track">
             <div
-              className={`bar-fill${isWarn ? ' warn' : ''}`}
+              className={`bar-fill${level}`}
               style={{ width: `${node.pct && node.pct !== '--' ? pct : 0}%` }}
             />
           </div>
@@ -132,7 +132,7 @@ function VpsNodeCard({
             <span>
               已用 <strong>{node.used}</strong>
             </span>
-            <strong>{node.pct}</strong>
+            <strong className={`vps-pct${level}`}>{node.pct}</strong>
           </div>
         </>
       )}
