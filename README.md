@@ -21,7 +21,7 @@
 git clone https://github.com/NaNisavailable/nook.git
 cd nook
 cp config.example/*.yaml config/   # 复制配置模板（config/icons 是内置图标，别删）
-cp .env.example .env               # 可选：本地变量（鉴权 Key 等）放这里，不进 git
+cp .env.example .env               # 必填：本地变量（鉴权 Key 等）放这里，不进 git；没有 .env 容器起不来
 docker compose up -d --build
 ```
 

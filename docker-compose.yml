@@ -5,10 +5,9 @@ services:
     restart: unless-stopped
     ports:
       - "12345:8080"
-    # 本地变量放 .env（不进 git，pull 不会覆盖）；没有 .env 也不报错
+    # 本地变量放 .env（不进 git，pull 不会覆盖）；.env 必须存在，没有就先 cp .env.example .env
     env_file:
-      - path: .env
-        required: false
+      - .env
     environment:
       - TZ=Asia/Shanghai
       - PORT=8080
