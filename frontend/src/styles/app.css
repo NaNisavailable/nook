@@ -1480,21 +1480,21 @@ main {
 }
 
 /* White monochrome SVG icons invert cleanly on ALL light themes */
-:root[data-theme='paper'] img[src$='/x.svg'],
-:root[data-theme='paper'] img[src$='/meta.svg'],
-:root[data-theme='paper'] img[src$='/github.svg'],
-:root[data-theme='industrial'] img[src$='/x.svg'],
-:root[data-theme='industrial'] img[src$='/meta.svg'],
-:root[data-theme='industrial'] img[src$='/github.svg'],
-:root[data-theme='desk'] img[src$='/x.svg'],
-:root[data-theme='desk'] img[src$='/meta.svg'],
-:root[data-theme='desk'] img[src$='/github.svg'],
-:root[data-theme='brutal'] img[src$='/x.svg'],
-:root[data-theme='brutal'] img[src$='/meta.svg'],
-:root[data-theme='brutal'] img[src$='/github.svg'],
-:root[data-theme='scenic']:not([data-scenic-glass='dark']) img[src$='/x.svg'],
-:root[data-theme='scenic']:not([data-scenic-glass='dark']) img[src$='/meta.svg'],
-:root[data-theme='scenic']:not([data-scenic-glass='dark']) img[src$='/github.svg'] {
+:root[data-theme='paper'] img[src*='/x.svg'],
+:root[data-theme='paper'] img[src*='/meta.svg'],
+:root[data-theme='paper'] img[src*='/github.svg'],
+:root[data-theme='industrial'] img[src*='/x.svg'],
+:root[data-theme='industrial'] img[src*='/meta.svg'],
+:root[data-theme='industrial'] img[src*='/github.svg'],
+:root[data-theme='desk'] img[src*='/x.svg'],
+:root[data-theme='desk'] img[src*='/meta.svg'],
+:root[data-theme='desk'] img[src*='/github.svg'],
+:root[data-theme='brutal'] img[src*='/x.svg'],
+:root[data-theme='brutal'] img[src*='/meta.svg'],
+:root[data-theme='brutal'] img[src*='/github.svg'],
+:root[data-theme='scenic']:not([data-scenic-glass='dark']) img[src*='/x.svg'],
+:root[data-theme='scenic']:not([data-scenic-glass='dark']) img[src*='/meta.svg'],
+:root[data-theme='scenic']:not([data-scenic-glass='dark']) img[src*='/github.svg'] {
   filter: invert(0.88);
 }
 

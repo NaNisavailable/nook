@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -210,5 +211,104 @@ func TestLoginRateLimitAndTrustedProto(t *testing.T) {
 	}
 	if cs := recOK.Result().Cookies(); len(cs) != 1 || !cs[0].Secure {
 		t.Fatalf("expected Secure cookie, got %+v", cs)
+	}
+}
+
+func TestIconMtimeVersioningAndImmutableCache(t *testing.T) {
+	srv, dir := newFullTestServer(t, "")
+	iconDir := filepath.Join(dir, "icons")
+	if err := os.MkdirAll(iconDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	iconPath := filepath.Join(iconDir, "app.png")
+	if err := os.WriteFile(iconPath, []byte("png1"), 0o644); err != nil {
+		t.Fatalf("WriteFile icon: %v", err)
+	}
+	t1 := time.Unix(1700000100, 0)
+	if err := os.Chtimes(iconPath, t1, t1); err != nil {
+		t.Fatalf("Chtimes t1: %v", err)
+	}
+
+	servicesYAML := `groups:
+  - name: "Tools"
+    icon: "/icons/app.png"
+    items:
+      - name: "Local"
+        icon: "/icons/app.png"
+      - name: "Remote"
+        icon: "https://example.com/icon.png"
+`
+	bookmarksYAML := `groups:
+  - name: "Bookmarks"
+    items:
+      - name: "BM"
+        icon: "/icons/app.png"
+        url: "https://example.com"
+`
+	if err := os.WriteFile(filepath.Join(dir, "services.yaml"), []byte(servicesYAML), 0o644); err != nil {
+		t.Fatalf("WriteFile services: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "bookmarks.yaml"), []byte(bookmarksYAML), 0o644); err != nil {
+		t.Fatalf("WriteFile bookmarks: %v", err)
+	}
+	if err := srv.store.Reload(); err != nil {
+		t.Fatalf("Reload: %v", err)
+	}
+
+	h := srv.Handler()
+	fetchBootstrap := func() (svcGroupIcon, svcItemIcon, remoteIcon, bmIcon string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/bootstrap", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("bootstrap = %d", rec.Code)
+		}
+		var payload struct {
+			Services []struct {
+				Icon  string `json:"icon"`
+				Items []struct {
+					Icon string `json:"icon"`
+				} `json:"items"`
+			} `json:"services"`
+			Bookmarks []struct {
+				Items []struct {
+					Icon string `json:"icon"`
+				} `json:"items"`
+			} `json:"bookmarks"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		return payload.Services[0].Icon, payload.Services[0].Items[0].Icon, payload.Services[0].Items[1].Icon, payload.Bookmarks[0].Items[0].Icon
+	}
+
+	gIcon, iIcon, rIcon, bIcon := fetchBootstrap()
+	wantV1 := "/icons/app.png?v=1700000100"
+	if gIcon != wantV1 || iIcon != wantV1 || bIcon != wantV1 {
+		t.Fatalf("want %q for local icons, got group=%q item=%q bm=%q", wantV1, gIcon, iIcon, bIcon)
+	}
+	if rIcon != "https://example.com/icon.png" {
+		t.Fatalf("external icon should stay untouched, got %q", rIcon)
+	}
+
+	// Updating mtime changes ?v= immediately on next bootstrap.
+	t2 := time.Unix(1700000200, 0)
+	if err := os.Chtimes(iconPath, t2, t2); err != nil {
+		t.Fatalf("Chtimes t2: %v", err)
+	}
+	gIcon2, iIcon2, _, bIcon2 := fetchBootstrap()
+	wantV2 := "/icons/app.png?v=1700000200"
+	if gIcon2 != wantV2 || iIcon2 != wantV2 || bIcon2 != wantV2 {
+		t.Fatalf("want %q after mtime bump, got group=%q item=%q bm=%q", wantV2, gIcon2, iIcon2, bIcon2)
+	}
+
+	// Versioned icon request gets 30-day immutable cache header.
+	recIcon := httptest.NewRecorder()
+	h.ServeHTTP(recIcon, httptest.NewRequest(http.MethodGet, wantV2, nil))
+	if recIcon.Code != http.StatusOK {
+		t.Fatalf("GET %s = %d", wantV2, recIcon.Code)
+	}
+	if cc := recIcon.Header().Get("Cache-Control"); cc != "private, max-age=2592000, immutable" {
+		t.Fatalf("Cache-Control = %q, want private, max-age=2592000, immutable", cc)
 	}
 }

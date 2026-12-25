@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"mime"
 	"net"
@@ -164,7 +165,9 @@ func (s *Server) dirHandler(subdir, cacheControl string) http.Handler {
 		// Sandbox user-supplied SVGs/HTML so scripts cannot run in Nook's origin.
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if cacheControl != "" {
+		if r.URL.Query().Get("v") != "" {
+			w.Header().Set("Cache-Control", "private, max-age=2592000, immutable")
+		} else if cacheControl != "" {
 			w.Header().Set("Cache-Control", cacheControl)
 		}
 		http.StripPrefix(prefix, fsHandler).ServeHTTP(w, r)
@@ -176,6 +179,60 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 		"status":         "ok",
 		"uptime_seconds": int64(time.Since(s.startedAt).Seconds()),
 	})
+}
+
+func (s *Server) versionIconURL(raw string) string {
+	if !strings.HasPrefix(raw, "/icons/") || strings.Contains(raw, "?") {
+		return raw
+	}
+	rel := path.Clean(strings.TrimPrefix(raw, "/icons/"))
+	if rel == "" || rel == "." || strings.HasPrefix(rel, "/") || strings.HasPrefix(rel, "..") {
+		return raw
+	}
+	info, err := os.Stat(filepath.Join(s.store.Dir(), "icons", filepath.FromSlash(rel)))
+	if err != nil || info.IsDir() {
+		return raw
+	}
+	return fmt.Sprintf("%s?v=%d", raw, info.ModTime().Unix())
+}
+
+func (s *Server) versionServices(groups []config.ServiceGroup) []config.ServiceGroup {
+	if len(groups) == 0 {
+		return groups
+	}
+	out := make([]config.ServiceGroup, len(groups))
+	for i, g := range groups {
+		g.Icon = s.versionIconURL(g.Icon)
+		if len(g.Items) > 0 {
+			items := make([]config.ServiceItem, len(g.Items))
+			for j, it := range g.Items {
+				it.Icon = s.versionIconURL(it.Icon)
+				items[j] = it
+			}
+			g.Items = items
+		}
+		out[i] = g
+	}
+	return out
+}
+
+func (s *Server) versionBookmarks(groups []config.BookmarkGroup) []config.BookmarkGroup {
+	if len(groups) == 0 {
+		return groups
+	}
+	out := make([]config.BookmarkGroup, len(groups))
+	for i, g := range groups {
+		if len(g.Items) > 0 {
+			items := make([]config.BookmarkItem, len(g.Items))
+			for j, it := range g.Items {
+				it.Icon = s.versionIconURL(it.Icon)
+				items[j] = it
+			}
+			g.Items = items
+		}
+		out[i] = g
+	}
+	return out
 }
 
 func (s *Server) buildBootstrapPayload(r *http.Request) map[string]any {
@@ -190,8 +247,8 @@ func (s *Server) buildBootstrapPayload(r *http.Request) map[string]any {
 
 	return map[string]any{
 		"config":         snap.Config,
-		"services":       snap.Services,
-		"bookmarks":      snap.Bookmarks,
+		"services":       s.versionServices(snap.Services),
+		"bookmarks":      s.versionBookmarks(snap.Bookmarks),
 		"detected_mode":  detectedMode,
 		"request_host":   hostHeader,
 		"config_version": snap.Version,
