@@ -1,0 +1,10 @@
+.git
+.github
+.env
+.stitch
+config
+docs
+design-options
+nook
+frontend/node_modules
+frontend/dist
