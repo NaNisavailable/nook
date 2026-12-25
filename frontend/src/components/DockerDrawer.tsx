@@ -32,6 +32,8 @@ export function DockerDrawer({
   const [actionError, setActionError] = useState<string | null>(null);
   const panelRef = useRef<HTMLElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
     const el = panelRef.current;
@@ -42,10 +44,21 @@ export function DockerDrawer({
   useEffect(() => {
     if (!open) {
       setConfirmAction(null);
+      if (wasOpenRef.current) {
+        wasOpenRef.current = false;
+        prevFocusRef.current?.focus({ preventScroll: true });
+        prevFocusRef.current = null;
+      }
       return;
+    }
+    if (!wasOpenRef.current) {
+      wasOpenRef.current = true;
+      prevFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     }
     setSearch(initialQuery ?? '');
     if (initialQuery) setTab('all');
+    const canAutoFocus = typeof window !== 'undefined' && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    if (!canAutoFocus) return;
     const focusTimer = window.setTimeout(() => {
       searchInputRef.current?.focus({ preventScroll: true });
     }, 60);
@@ -73,13 +86,18 @@ export function DockerDrawer({
         method: 'POST',
         headers: { 'X-Requested-With': 'nook' },
       });
+      if (res.status === 401) {
+        window.location.reload();
+        return;
+      }
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.ok) {
         throw new Error(data?.error || `HTTP ${res.status}`);
       }
       onRefresh?.();
     } catch (e) {
-      setActionError(`${name} ${action === 'stop' ? '停止' : '重启'}失败：${e instanceof Error ? e.message : String(e)}`);
+      const verb = action === 'stop' ? '停止' : running ? '重启' : '启动';
+      setActionError(`${name} ${verb}失败：${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setBusy((prev) => {
         const next = { ...prev };
@@ -203,51 +221,53 @@ export function DockerDrawer({
                   <div className="container-image">{c.image}</div>
                   <div className="container-stats">
                     <span>{c.status}</span>
-                    {running && (
+                    {running && docker.stats_fresh && (
                       <span>
                         CPU {Number.isFinite(c.cpu_pct) ? `${c.cpu_pct.toFixed(1)}%` : '--%'} · {formatMem(c.mem_mb)}
                       </span>
                     )}
                   </div>
                   <div className="container-actions">
-                    {running && (
-                      <button
-                        type="button"
-                        className={`container-action-btn${confirmStop ? ' is-confirming' : ''}`}
-                        disabled={Boolean(busy[c.id])}
-                        onClick={() => runAction(c.id, c.name, 'stop', running)}
-                      >
-                        <Square size={12} />
-                        <span>
-                          {busy[c.id] === 'stop'
-                            ? '停止中…'
-                            : confirmStop
-                              ? c.name === 'nook'
-                                ? '确认停自身？'
-                                : '确认停止？'
-                              : '停止'}
-                        </span>
-                      </button>
+                    {c.is_self ? (
+                      <span className="result-badge">当前实例（受保护）</span>
+                    ) : (
+                      <>
+                        {running && (
+                          <button
+                            type="button"
+                            className={`container-action-btn${confirmStop ? ' is-confirming' : ''}`}
+                            disabled={Boolean(busy[c.id])}
+                            onClick={() => runAction(c.id, c.name, 'stop', running)}
+                          >
+                            <Square size={12} />
+                            <span>
+                              {busy[c.id] === 'stop'
+                                ? '停止中…'
+                                : confirmStop
+                                  ? '确认停止？'
+                                  : '停止'}
+                            </span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className={`container-action-btn${confirmRestart ? ' is-confirming' : ''}`}
+                          disabled={Boolean(busy[c.id])}
+                          onClick={() => runAction(c.id, c.name, 'restart', running)}
+                        >
+                          <RotateCw size={12} />
+                          <span>
+                            {busy[c.id] === 'restart'
+                              ? running ? '重启中…' : '启动中…'
+                              : confirmRestart
+                                ? '确认重启？'
+                                : running
+                                  ? '重启'
+                                  : '启动'}
+                          </span>
+                        </button>
+                      </>
                     )}
-                    <button
-                      type="button"
-                      className={`container-action-btn${confirmRestart ? ' is-confirming' : ''}`}
-                      disabled={Boolean(busy[c.id])}
-                      onClick={() => runAction(c.id, c.name, 'restart', running)}
-                    >
-                      <RotateCw size={12} />
-                      <span>
-                        {busy[c.id] === 'restart'
-                          ? '重启中…'
-                          : confirmRestart
-                            ? c.name === 'nook'
-                              ? '确认重启自身？'
-                              : '确认重启？'
-                            : running
-                              ? '重启'
-                              : '启动'}
-                      </span>
-                    </button>
                   </div>
                 </div>
               );

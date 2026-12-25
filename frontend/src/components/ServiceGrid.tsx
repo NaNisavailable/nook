@@ -14,6 +14,7 @@ interface ServiceGridProps {
   mode: NetworkMode;
   openInNewTab: boolean;
   containersByName: Map<string, DockerContainer>;
+  dockerStatsFresh?: boolean;
   komariNodes: Record<string, KomariNodeEntry>;
   collapsed: Record<string, boolean>;
   onToggleCollapse: (key: string) => void;
@@ -129,7 +130,7 @@ function VpsNodeCard({
         </span>
       </div>
 
-      <div className="vps-sub">{item.description}</div>
+      {item.description && <div className="vps-sub">{item.description}</div>}
 
       {node && (
         <>
@@ -157,6 +158,7 @@ export const ServiceGrid = memo(function ServiceGrid({
   mode,
   openInNewTab,
   containersByName,
+  dockerStatsFresh,
   komariNodes,
   collapsed,
   onToggleCollapse,
@@ -225,7 +227,7 @@ export const ServiceGrid = memo(function ServiceGrid({
                         href={url}
                         target={openInNewTab ? '_blank' : undefined}
                         rel={openInNewTab ? 'noopener noreferrer' : undefined}
-                        aria-label={item.name}
+                        aria-label={`${item.name}${item.description ? ` — ${item.description}` : ''}`}
                         data-tooltip={item.name}
                         title={`${item.name}${item.description ? ` — ${item.description}` : ''} (${formatShortHost(url)})`}
                       >
@@ -246,7 +248,9 @@ export const ServiceGrid = memo(function ServiceGrid({
                               className={`status-dot${isRunning ? '' : ' err'}`}
                               title={
                                 isRunning
-                                  ? `${container.name}: CPU ${container.cpu_pct.toFixed(1)}% · ${Math.round(container.mem_mb)}MB`
+                                  ? dockerStatsFresh
+                                    ? `${container.name}: CPU ${Number.isFinite(container.cpu_pct) ? container.cpu_pct.toFixed(1) : '--'}% · ${Math.round(container.mem_mb)}MB`
+                                    : `${container.name}: ${container.status}`
                                   : `${container.name}: ${container.status}`
                               }
                             />

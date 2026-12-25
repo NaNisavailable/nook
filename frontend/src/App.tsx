@@ -129,6 +129,10 @@ export function App() {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const searchSentinelRef = useRef<HTMLDivElement | null>(null);
   const pollTelemetryRef = useRef<() => void>(() => {});
+  const pollAbortRef = useRef<AbortController | null>(null);
+  const configVersionRef = useRef<number>(
+    typeof window !== 'undefined' ? window.__BOOTSTRAP__?.config_version ?? 0 : 0
+  );
   const dockerOpenRef = useRef(false);
   const hostSigRef = useRef('');
   const dockerSigRef = useRef('');
@@ -222,6 +226,7 @@ export function App() {
         return;
       }
       const data = (await res.json()) as BootstrapResponse;
+      configVersionRef.current = data.config_version;
       setBootstrap(data);
       setBootstrapError(false);
       if (!readPrefs().siteName.trim() && data.config.title) document.title = data.config.title;
@@ -258,9 +263,12 @@ export function App() {
   useEffect(() => {
     let active = true;
     const poll = async () => {
+      pollAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      pollAbortRef.current = ctrl;
       try {
         const url = dockerOpenRef.current ? '/api/telemetry?detail=1' : '/api/telemetry';
-        const res = await fetch(url, { cache: 'no-store' });
+        const res = await fetch(url, { cache: 'no-store', signal: ctrl.signal });
         if (res.status === 401) { window.location.reload(); return; }
         if (!res.ok) {
           failCountRef.current += 1;
@@ -268,41 +276,50 @@ export function App() {
           return;
         }
         const data = (await res.json()) as TelemetryResponse;
-        if (!active) return;
+        if (!active || ctrl.signal.aborted) return;
 
         failCountRef.current = 0;
         setTelemetryStale((prev) => (prev ? false : prev));
 
-        const nextHostSig = JSON.stringify(data.host);
+        if (
+          typeof data.config_version === 'number' &&
+          configVersionRef.current > 0 &&
+          data.config_version !== configVersionRef.current
+        ) {
+          void loadBootstrap();
+        }
+
+        const nextHostSig = JSON.stringify({ ...data.host, updated_at: '' });
         if (nextHostSig !== hostSigRef.current) {
           hostSigRef.current = nextHostSig;
           setHostStats(data.host);
         }
 
-        const nextDockerSig = JSON.stringify(data.docker);
+        const nextDockerSig = JSON.stringify({ ...data.docker, updated_at: '' });
         if (nextDockerSig !== dockerSigRef.current) {
           dockerSigRef.current = nextDockerSig;
           setDockerSnap(data.docker);
         }
 
-        const nextKomariSig = JSON.stringify(data.komari);
+        const nextKomariSig = JSON.stringify({ ...data.komari, updated_at: '' });
         if (nextKomariSig !== komariSigRef.current) {
           komariSigRef.current = nextKomariSig;
           setKomariSnap(data.komari);
         }
       } catch {
+        if (ctrl.signal.aborted) return;
         failCountRef.current += 1;
         if (active && failCountRef.current >= 2) setTelemetryStale(true);
       }
     };
     pollTelemetryRef.current = poll;
 
-    // Seed signatures from inline telemetry so first fresh poll doesn't cause redundant renders.
+    // Seed signatures from inline telemetry (without updated_at) so unchanged ticks skip re-renders.
     const seed = window.__TELEMETRY__;
     if (seed) {
-      hostSigRef.current = JSON.stringify(seed.host);
-      dockerSigRef.current = JSON.stringify(seed.docker);
-      komariSigRef.current = JSON.stringify(seed.komari);
+      hostSigRef.current = JSON.stringify({ ...seed.host, updated_at: '' });
+      dockerSigRef.current = JSON.stringify({ ...seed.docker, updated_at: '' });
+      komariSigRef.current = JSON.stringify({ ...seed.komari, updated_at: '' });
     }
     const seedAge = seed?.generated_at_ms ? Date.now() - seed.generated_at_ms : Infinity;
     if (seedAge > 4500) {
@@ -318,10 +335,11 @@ export function App() {
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       active = false;
+      pollAbortRef.current?.abort();
       window.clearInterval(id);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, []);
+  }, [loadBootstrap]);
 
   // Lock background scroll while the Docker drawer or settings popover is open.
   useEffect(() => {
@@ -403,7 +421,7 @@ export function App() {
   const host = hostStats;
   const hostTitle = fmtHostTitle(host, telemetryStale);
   const hostDotClass = `status-dot${telemetryStale ? ' err' : host?.available ? '' : ' muted'}`;
-  const hostLabel = bootstrap?.config.host.label || '群晖状态';
+  const hostLabel = bootstrap?.config.host.label || '主机状态';
   const openInNewTab = bootstrap?.config.search.open_in_new_tab ?? true;
   const defaultProvider = bootstrap?.config.search.default_provider ?? 'google';
   const suggestionsEnabled = bootstrap?.config.search.suggestions ?? true;
@@ -419,6 +437,7 @@ export function App() {
       services={services}
       bookmarks={bookmarks}
       containers={containers}
+      dockerStatsFresh={Boolean(dockerSnap?.stats_fresh)}
       mode={activeMode}
       defaultProvider={defaultProvider}
       openInNewTab={openInNewTab}
@@ -572,6 +591,7 @@ export function App() {
             mode={activeMode}
             openInNewTab={openInNewTab}
             containersByName={containersByName}
+            dockerStatsFresh={Boolean(dockerSnap?.stats_fresh)}
             komariNodes={komariNodes}
             collapsed={collapsed}
             onToggleCollapse={toggleCollapse}
@@ -605,7 +625,16 @@ export function App() {
               <div
                 className="sidebar-block host-status-pill"
                 title={hostTitle}
+                role={telemetryStale ? 'button' : undefined}
+                tabIndex={telemetryStale ? 0 : undefined}
+                style={telemetryStale ? { cursor: 'pointer' } : undefined}
                 onClick={telemetryStale ? () => pollTelemetryRef.current() : undefined}
+                onKeyDown={telemetryStale ? (e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    pollTelemetryRef.current();
+                  }
+                } : undefined}
               >
                 <div className="sidebar-block-title">
                   <span className={hostDotClass} />
@@ -682,8 +711,16 @@ export function App() {
                 <div
                   className="pill glass-surface host-status-pill"
                   title={hostTitle}
+                  role={telemetryStale ? 'button' : undefined}
+                  tabIndex={telemetryStale ? 0 : undefined}
                   style={telemetryStale ? { cursor: 'pointer' } : undefined}
                   onClick={telemetryStale ? () => pollTelemetryRef.current() : undefined}
+                  onKeyDown={telemetryStale ? (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      pollTelemetryRef.current();
+                    }
+                  } : undefined}
                 >
                   <span className={hostDotClass} />
                   <span>{hostLabel}</span>
@@ -710,8 +747,16 @@ export function App() {
             <div
               className="desk-host-strip glass-surface host-status-pill"
               title={hostTitle}
+              role={telemetryStale ? 'button' : undefined}
+              tabIndex={telemetryStale ? 0 : undefined}
               style={telemetryStale ? { cursor: 'pointer' } : undefined}
               onClick={telemetryStale ? () => pollTelemetryRef.current() : undefined}
+              onKeyDown={telemetryStale ? (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  pollTelemetryRef.current();
+                }
+              } : undefined}
             >
               <span className="desk-host-strip-label">
                 <span className={hostDotClass} />

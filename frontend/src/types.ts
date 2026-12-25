@@ -94,6 +94,7 @@ export interface DockerContainer {
   cpu_pct: number;
   mem_mb: number;
   mem_limit_mb: number;
+  is_self?: boolean;
 }
 
 export interface DockerSnapshot {
@@ -101,6 +102,7 @@ export interface DockerSnapshot {
   running: number;
   total: number;
   containers: DockerContainer[];
+  stats_fresh?: boolean;
   error?: string;
   updated_at: string;
 }
@@ -123,6 +125,7 @@ export interface TelemetryResponse {
   host: HostStats;
   docker: DockerSnapshot;
   komari: KomariSnapshot;
+  config_version?: number;
   updated_at: string;
   generated_at_ms?: number;
 }

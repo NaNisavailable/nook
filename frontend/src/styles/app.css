@@ -59,7 +59,6 @@ select:focus-visible {
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
-  transition: opacity 260ms var(--ease-out);
 }
 
 .wallpaper-scrim {
@@ -949,7 +948,7 @@ main {
 :root[data-theme='paper'] .search-bar {
   background: #ffffff;
   border: 1px solid var(--ink-1);
-  height: 46px;
+  min-height: 46px;
 }
 
 :root[data-theme='paper'] .groups-stack {
@@ -1447,12 +1446,6 @@ main {
   }
 }
 
-@media (max-width: 520px) {
-  :root[data-theme='velvet'] .service-grid:not(.vps-grid) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 @media (max-width: 320px) {
   :root[data-theme='velvet'] .service-grid:not(.vps-grid) {
     grid-template-columns: 1fr;
@@ -1627,7 +1620,8 @@ main {
     z-index: 20;
   }
 
-  :root[data-hide-title='1'][data-hide-desc='1'] .service-card:hover::after {
+  :root[data-hide-title='1'][data-hide-desc='1'] .service-card:hover::after,
+  :root[data-hide-title='1'][data-hide-desc='1'] .service-card:focus-visible::after {
     opacity: 1;
     transform: translateX(-50%) translateY(0) scale(1);
   }
@@ -2684,6 +2678,12 @@ main {
     font-size: 16px;
   }
 
+  .wp-url-input,
+  .wp-apply-btn {
+    min-height: 36px;
+    height: auto;
+  }
+
   .search-input::placeholder {
     font-size: 0.875rem;
   }
@@ -2858,7 +2858,19 @@ main {
   .vps-card,
   button.pill,
   .bookmark-pill,
-  .theme-card {
+  .theme-card,
+  .search-clear-btn,
+  .engine-btn,
+  .section-toggle,
+  .settings-seg-btn,
+  .wp-apply-btn,
+  .settings-logout-btn,
+  .toggle-row,
+  .drawer-close,
+  .drawer-tab,
+  .container-action-btn,
+  .category-nav-pill,
+  .service-card::after {
     transition-property: opacity, background-color, border-color, color !important;
     transition-duration: 150ms !important;
   }

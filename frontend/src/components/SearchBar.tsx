@@ -39,6 +39,7 @@ interface SearchBarProps {
   services: ServiceGroup[];
   bookmarks: BookmarkGroup[];
   containers: DockerContainer[];
+  dockerStatsFresh?: boolean;
   mode: NetworkMode;
   defaultProvider: SearchProviderId;
   openInNewTab: boolean;
@@ -75,6 +76,7 @@ export const SearchBar = memo(function SearchBar({
   services,
   bookmarks,
   containers,
+  dockerStatsFresh,
   mode,
   defaultProvider,
   openInNewTab,
@@ -218,7 +220,9 @@ export const SearchBar = memo(function SearchBar({
             group: 'docker',
             title: c.name,
             subtitle: `${c.status} · ${c.image}`,
-            badge: c.state === 'running' ? (Number.isFinite(c.cpu_pct) ? `${c.cpu_pct.toFixed(1)}%` : '--%') : c.state,
+            badge: c.state === 'running'
+              ? (dockerStatsFresh && Number.isFinite(c.cpu_pct) ? `${c.cpu_pct.toFixed(1)}%` : '运行中')
+              : c.state,
             state: c.state,
             action: () => {
               onQueryChange('');
@@ -254,7 +258,7 @@ export const SearchBar = memo(function SearchBar({
     });
 
     return list;
-  }, [parsed, services, bookmarks, containers, suggestions, mode, openInNewTab, onOpenDocker, onQueryChange, inputRef]);
+  }, [parsed, services, bookmarks, containers, dockerStatsFresh, suggestions, mode, openInNewTab, onOpenDocker, onQueryChange, inputRef]);
 
   useEffect(() => {
     setActiveIdx(0);

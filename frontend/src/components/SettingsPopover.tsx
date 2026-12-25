@@ -151,11 +151,19 @@ export const SettingsPopover = memo(function SettingsPopover({
   const [urlDraft, setUrlDraft] = useState(prefs.scenicWallpaper);
   const wrapRef = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
     const el = popoverRef.current;
     if (!el) return;
     (el as HTMLDivElement & { inert: boolean }).inert = !open;
+    if (!open && wasOpenRef.current) {
+      wasOpenRef.current = false;
+      triggerRef.current?.focus({ preventScroll: true });
+    } else if (open) {
+      wasOpenRef.current = true;
+    }
   }, [open]);
 
   useEffect(() => {
@@ -191,6 +199,7 @@ export const SettingsPopover = memo(function SettingsPopover({
   return (
     <div className="theme-trigger-wrap" ref={wrapRef}>
       <button
+        ref={triggerRef}
         type="button"
         className="pill glass-surface"
         onClick={() => onOpenChange(!open)}
@@ -326,7 +335,8 @@ export const SettingsPopover = memo(function SettingsPopover({
             <div className="theme-grid">
               {THEMES.map((t) => {
                 const active = t.id === theme;
-                const bgUrl = t.id === 'scenic' ? prefs.scenicWallpaper : t.wallpaper;
+                const rawBg = t.id === 'scenic' ? prefs.scenicWallpaper : t.wallpaper;
+                const bgUrl = rawBg ? rawBg.replace(/['"\\()]/g, '') : undefined;
                 return (
                   <button
                     key={t.id}
@@ -394,6 +404,7 @@ export const SettingsPopover = memo(function SettingsPopover({
                       if (e.key === 'Enter') applyCustomUrl();
                     }}
                     placeholder="图片 URL 或 /custom-wallpapers/xxx.jpg"
+                    aria-label="自定义壁纸地址"
                   />
                   <button type="button" className="wp-apply-btn" onClick={applyCustomUrl}>
                     应用
@@ -402,9 +413,10 @@ export const SettingsPopover = memo(function SettingsPopover({
 
                 <div className="settings-net-row" style={{ marginTop: '0.25rem' }}>
                   <span style={{ fontSize: '0.78rem', color: 'var(--ink-2)' }}>玻璃质感</span>
-                  <div className="settings-seg">
+                  <div className="settings-seg" role="group" aria-label="玻璃质感">
                     <button
                       type="button"
+                      aria-pressed={prefs.scenicGlass === 'light'}
                       className={`settings-seg-btn${prefs.scenicGlass === 'light' ? ' active' : ''}`}
                       onClick={() => onPrefsChange({ ...prefs, scenicGlass: 'light' })}
                     >
@@ -412,6 +424,7 @@ export const SettingsPopover = memo(function SettingsPopover({
                     </button>
                     <button
                       type="button"
+                      aria-pressed={prefs.scenicGlass === 'dark'}
                       className={`settings-seg-btn${prefs.scenicGlass === 'dark' ? ' active' : ''}`}
                       onClick={() => onPrefsChange({ ...prefs, scenicGlass: 'dark' })}
                     >
