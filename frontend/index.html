@@ -12,7 +12,11 @@
         try {
           var wpVers = window.__BOOTSTRAP__ && window.__BOOTSTRAP__.wallpaper_versions;
           function verWp(u) {
-            return wpVers && wpVers[u] && u.indexOf('?') === -1 ? u + '?v=' + wpVers[u] : u;
+            var key = u;
+            try {
+              key = decodeURIComponent(u);
+            } catch (e) {}
+            return wpVers && wpVers[key] && u.indexOf('?') === -1 ? u + '?v=' + wpVers[key] : u;
           }
           var legacy = {
             sunlit: 'paper',

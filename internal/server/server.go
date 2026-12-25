@@ -197,24 +197,42 @@ func (s *Server) versionIconURL(raw string) string {
 }
 
 func (s *Server) wallpaperVersions() map[string]string {
-	entries, err := os.ReadDir(filepath.Join(s.store.Dir(), "images"))
-	if err != nil || len(entries) == 0 {
-		return nil
-	}
+	root := filepath.Join(s.store.Dir(), "images")
 	var out map[string]string
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || strings.HasPrefix(name, ".") {
-			continue
+	if err := filepath.WalkDir(root, func(filePath string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if filePath == root {
+			return nil
+		}
+		if strings.HasPrefix(entry.Name(), ".") {
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if entry.IsDir() {
+			return nil
 		}
 		info, err := entry.Info()
 		if err != nil || info.IsDir() {
-			continue
+			return nil
+		}
+		rel, err := filepath.Rel(root, filePath)
+		if err != nil {
+			return err
 		}
 		if out == nil {
 			out = make(map[string]string)
 		}
-		out["/custom-wallpapers/"+name] = fmt.Sprintf("%d", info.ModTime().UnixNano())
+		out["/custom-wallpapers/"+filepath.ToSlash(rel)] = fmt.Sprintf("%d", info.ModTime().UnixNano())
+		return nil
+	}); err != nil {
+		return nil
+	}
+	if len(out) == 0 {
+		return nil
 	}
 	return out
 }

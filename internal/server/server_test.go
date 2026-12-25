@@ -335,3 +335,33 @@ func TestIconMtimeVersioningAndImmutableCache(t *testing.T) {
 		}
 	}
 }
+
+func TestWallpaperVersionsRecursesAndPreservesRelativeNames(t *testing.T) {
+	srv, dir := newFullTestServer(t, "")
+	files := []string{
+		filepath.Join("nested", "中文 壁纸.jpg"),
+		"空 格 壁纸.webp",
+	}
+	wantVersion := "1700000100123456000"
+	for _, rel := range files {
+		filePath := filepath.Join(dir, "images", rel)
+		if err := os.MkdirAll(filepath.Dir(filePath), 0o755); err != nil {
+			t.Fatalf("MkdirAll: %v", err)
+		}
+		if err := os.WriteFile(filePath, []byte("wallpaper"), 0o644); err != nil {
+			t.Fatalf("WriteFile: %v", err)
+		}
+		mtime := time.Unix(1700000100, 123456000)
+		if err := os.Chtimes(filePath, mtime, mtime); err != nil {
+			t.Fatalf("Chtimes: %v", err)
+		}
+	}
+
+	versions := srv.wallpaperVersions()
+	for _, rel := range files {
+		key := "/custom-wallpapers/" + filepath.ToSlash(rel)
+		if got := versions[key]; got != wantVersion {
+			t.Errorf("wallpaperVersions()[%q] = %q, want %q", key, got, wantVersion)
+		}
+	}
+}

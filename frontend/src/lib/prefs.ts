@@ -77,7 +77,13 @@ export function applyPrefsToDocument(prefs: UiPrefs, wallpaperVersions?: Record<
     root.setAttribute('data-hide-host', '1');
   }
   const safeUrl = sanitizeWallpaperUrl(prefs.scenicWallpaper || DEFAULT_SCENIC_WALLPAPER);
-  const wpVer = wallpaperVersions?.[safeUrl];
+  let versionKey = safeUrl;
+  try {
+    versionKey = decodeURIComponent(safeUrl);
+  } catch {
+    // Keep the original URL when it contains malformed percent-encoding.
+  }
+  const wpVer = wallpaperVersions?.[versionKey];
   const finalUrl = wpVer && !safeUrl.includes('?') ? `${safeUrl}?v=${wpVer}` : safeUrl;
   root.style.setProperty('--custom-wallpaper', `url('${finalUrl}')`);
   root.setAttribute('data-scenic-glass', prefs.scenicGlass === 'dark' ? 'dark' : 'light');
