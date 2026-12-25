@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Container, RotateCw, Square, X } from 'lucide-react';
 import type { DockerSnapshot } from '../types';
 
@@ -7,19 +7,65 @@ interface DockerDrawerProps {
   onClose: () => void;
   docker?: DockerSnapshot;
   onRefresh?: () => void;
+  initialQuery?: string;
 }
 
 type FilterTab = 'all' | 'running' | 'stopped';
 
-export function DockerDrawer({ open, onClose, docker, onRefresh }: DockerDrawerProps) {
+function formatMem(mb: number): string {
+  if (!Number.isFinite(mb) || mb < 0) return '--';
+  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
+  return `${Math.round(mb)} MB`;
+}
+
+export function DockerDrawer({
+  open,
+  onClose,
+  docker,
+  onRefresh,
+  initialQuery,
+}: DockerDrawerProps) {
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState<FilterTab>('all');
   const [busy, setBusy] = useState<Record<string, 'stop' | 'restart'>>({});
+  const [confirmAction, setConfirmAction] = useState<{ id: string; action: 'stop' | 'restart' } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const panelRef = useRef<HTMLElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-  const runAction = async (id: string, name: string, action: 'stop' | 'restart') => {
+  useEffect(() => {
+    const el = panelRef.current;
+    if (!el) return;
+    (el as HTMLElement & { inert: boolean }).inert = !open;
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) {
+      setConfirmAction(null);
+      return;
+    }
+    setSearch(initialQuery ?? '');
+    if (initialQuery) setTab('all');
+    const focusTimer = window.setTimeout(() => {
+      searchInputRef.current?.focus({ preventScroll: true });
+    }, 60);
+    return () => window.clearTimeout(focusTimer);
+  }, [open, initialQuery]);
+
+  useEffect(() => {
+    if (!confirmAction) return;
+    const timer = window.setTimeout(() => setConfirmAction(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [confirmAction]);
+
+  const runAction = async (id: string, name: string, action: 'stop' | 'restart', running: boolean) => {
     if (busy[id]) return;
-    if (action === 'stop' && !window.confirm(`停止容器「${name}」？${name === 'nook' ? '这是 Nook 自身，停掉后页面将无法访问！' : ''}`)) return;
+    const needsConfirm = action === 'stop' || (action === 'restart' && running);
+    if (needsConfirm && (!confirmAction || confirmAction.id !== id || confirmAction.action !== action)) {
+      setConfirmAction({ id, action });
+      return;
+    }
+    setConfirmAction(null);
     setBusy((prev) => ({ ...prev, [id]: action }));
     setActionError(null);
     try {
@@ -71,6 +117,7 @@ export function DockerDrawer({ open, onClose, docker, onRefresh }: DockerDrawerP
         aria-hidden="true"
       />
       <aside
+        ref={panelRef}
         className={`drawer-panel${open ? ' open' : ''}`}
         role="dialog"
         aria-modal="true"
@@ -99,13 +146,15 @@ export function DockerDrawer({ open, onClose, docker, onRefresh }: DockerDrawerP
 
         <div className="drawer-controls">
           <input
+            ref={searchInputRef}
             type="text"
             className="drawer-search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="筛选容器名称或镜像..."
+            aria-label="筛选容器"
           />
-          <div className="drawer-tabs">
+          <div className="drawer-tabs" role="group" aria-label="容器状态筛选">
             {(
               [
                 ['all', '全部'],
@@ -116,6 +165,7 @@ export function DockerDrawer({ open, onClose, docker, onRefresh }: DockerDrawerP
               <button
                 key={id}
                 type="button"
+                aria-pressed={tab === id}
                 className={`drawer-tab${tab === id ? ' active' : ''}`}
                 onClick={() => setTab(id)}
               >
@@ -132,16 +182,15 @@ export function DockerDrawer({ open, onClose, docker, onRefresh }: DockerDrawerP
         <div className="drawer-body">
           {!docker?.available ? (
             <div className="empty-state">
-              当前未连接到 Docker Socket。
-              <br />
-              部署到群晖时挂载 <code>/var/run/docker.sock:/var/run/docker.sock:ro</code>{' '}
-              即可实时查看容器状态、CPU / 内存占用，并停止 / 重启容器。注意：挂载的 :ro 只限制文件写入，不限制 Docker API 的写操作，能访问 Nook 的人就能停容器，请配合 NOOK_AUTH_KEY 使用。
+              当前未连接到 Docker Socket。挂载 <code>/var/run/docker.sock:/var/run/docker.sock:ro</code> 即可查看与管理容器（请配合 <code>NOOK_AUTH_KEY</code> 使用）。
             </div>
           ) : list.length === 0 ? (
             <div className="empty-state">没有匹配的容器。</div>
           ) : (
             list.map((c) => {
               const running = c.state === 'running';
+              const confirmStop = confirmAction?.id === c.id && confirmAction.action === 'stop';
+              const confirmRestart = confirmAction?.id === c.id && confirmAction.action === 'restart';
               return (
                 <div key={c.id} className="container-row">
                   <div className="container-top">
@@ -156,7 +205,7 @@ export function DockerDrawer({ open, onClose, docker, onRefresh }: DockerDrawerP
                     <span>{c.status}</span>
                     {running && (
                       <span>
-                        CPU {c.cpu_pct.toFixed(1)}% · {Math.round(c.mem_mb)} MB
+                        CPU {Number.isFinite(c.cpu_pct) ? `${c.cpu_pct.toFixed(1)}%` : '--%'} · {formatMem(c.mem_mb)}
                       </span>
                     )}
                   </div>
@@ -164,22 +213,40 @@ export function DockerDrawer({ open, onClose, docker, onRefresh }: DockerDrawerP
                     {running && (
                       <button
                         type="button"
-                        className="container-action-btn"
+                        className={`container-action-btn${confirmStop ? ' is-confirming' : ''}`}
                         disabled={Boolean(busy[c.id])}
-                        onClick={() => runAction(c.id, c.name, 'stop')}
+                        onClick={() => runAction(c.id, c.name, 'stop', running)}
                       >
                         <Square size={12} />
-                        <span>{busy[c.id] === 'stop' ? '停止中…' : '停止'}</span>
+                        <span>
+                          {busy[c.id] === 'stop'
+                            ? '停止中…'
+                            : confirmStop
+                              ? c.name === 'nook'
+                                ? '确认停自身？'
+                                : '确认停止？'
+                              : '停止'}
+                        </span>
                       </button>
                     )}
                     <button
                       type="button"
-                      className="container-action-btn"
+                      className={`container-action-btn${confirmRestart ? ' is-confirming' : ''}`}
                       disabled={Boolean(busy[c.id])}
-                      onClick={() => runAction(c.id, c.name, 'restart')}
+                      onClick={() => runAction(c.id, c.name, 'restart', running)}
                     >
                       <RotateCw size={12} />
-                      <span>{busy[c.id] === 'restart' ? '重启中…' : running ? '重启' : '启动'}</span>
+                      <span>
+                        {busy[c.id] === 'restart'
+                          ? '重启中…'
+                          : confirmRestart
+                            ? c.name === 'nook'
+                              ? '确认重启自身？'
+                              : '确认重启？'
+                            : running
+                              ? '重启'
+                              : '启动'}
+                      </span>
                     </button>
                   </div>
                 </div>

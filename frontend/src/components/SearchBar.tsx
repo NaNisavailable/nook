@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   ChevronDown,
@@ -6,6 +6,7 @@ import {
   ExternalLink,
   Globe,
   Search,
+  X,
 } from 'lucide-react';
 import type {
   BookmarkGroup,
@@ -44,8 +45,21 @@ interface SearchBarProps {
   suggestionsEnabled: boolean;
   query: string;
   onQueryChange: (value: string) => void;
-  onOpenDocker: () => void;
+  onOpenDocker: (initialQuery?: string) => void;
   inputRef: React.RefObject<HTMLInputElement | null>;
+}
+
+const PROVIDER_STORAGE_KEY = 'nook-search-provider';
+const VALID_PROVIDERS = new Set<SearchProviderId>(['google', 'bing', 'duckduckgo', 'baidu', 'github']);
+
+function readSavedProvider(fallback: SearchProviderId): SearchProviderId {
+  try {
+    const saved = localStorage.getItem(PROVIDER_STORAGE_KEY) as SearchProviderId | null;
+    if (saved && VALID_PROVIDERS.has(saved)) return saved;
+  } catch {
+    // ignore
+  }
+  return fallback;
 }
 
 const GROUP_LABELS: Record<UnifiedResult['group'], string> = {
@@ -57,7 +71,7 @@ const GROUP_LABELS: Record<UnifiedResult['group'], string> = {
   web: '网页搜索',
 };
 
-export function SearchBar({
+export const SearchBar = memo(function SearchBar({
   services,
   bookmarks,
   containers,
@@ -70,7 +84,7 @@ export function SearchBar({
   onOpenDocker,
   inputRef,
 }: SearchBarProps) {
-  const [providerId, setProviderId] = useState<SearchProviderId>(defaultProvider);
+  const [providerId, setProviderId] = useState<SearchProviderId>(() => readSavedProvider(defaultProvider));
   const [focused, setFocused] = useState(false);
   const [engineOpen, setEngineOpen] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
@@ -78,7 +92,7 @@ export function SearchBar({
   const wrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setProviderId(defaultProvider);
+    setProviderId((prev) => readSavedProvider(defaultProvider) || prev);
   }, [defaultProvider]);
 
   useEffect(() => {
@@ -125,7 +139,9 @@ export function SearchBar({
     } else {
       window.location.href = url;
     }
+    onQueryChange('');
     setFocused(false);
+    inputRef.current?.blur();
   };
 
   const results = useMemo<UnifiedResult[]>(() => {
@@ -189,7 +205,7 @@ export function SearchBar({
       }
     }
     local.sort((a, b) => a.rank - b.rank || a.order - b.order);
-    list.push(...local.map((e) => e.result));
+    list.push(...local.slice(0, 6).map((e) => e.result));
 
     const docker: { rank: number; order: number; result: UnifiedResult }[] = [];
     containers.forEach((c, i) => {
@@ -202,20 +218,22 @@ export function SearchBar({
             group: 'docker',
             title: c.name,
             subtitle: `${c.status} · ${c.image}`,
-            badge: c.state === 'running' ? `${c.cpu_pct.toFixed(1)}%` : c.state,
+            badge: c.state === 'running' ? (Number.isFinite(c.cpu_pct) ? `${c.cpu_pct.toFixed(1)}%` : '--%') : c.state,
             state: c.state,
             action: () => {
+              onQueryChange('');
               setFocused(false);
-              onOpenDocker();
+              inputRef.current?.blur();
+              onOpenDocker(c.name);
             },
           },
         });
       }
     });
     docker.sort((a, b) => a.rank - b.rank || a.order - b.order);
-    list.push(...docker.map((e) => e.result));
+    list.push(...docker.slice(0, 3).map((e) => e.result));
 
-    for (const s of suggestions.slice(0, 4)) {
+    for (const s of suggestions.slice(0, 3)) {
       if (s.toLowerCase() !== q) {
         list.push({
           key: `sg-${s}`,
@@ -235,8 +253,8 @@ export function SearchBar({
       action: () => navigate(parsed.provider.buildUrl(parsed.query)),
     });
 
-    return list.slice(0, 12);
-  }, [parsed, services, bookmarks, containers, suggestions, mode, openInNewTab]);
+    return list;
+  }, [parsed, services, bookmarks, containers, suggestions, mode, openInNewTab, onOpenDocker, onQueryChange, inputRef]);
 
   useEffect(() => {
     setActiveIdx(0);
@@ -248,47 +266,64 @@ export function SearchBar({
   let lastGroup: UnifiedResult['group'] | null = null;
 
   return (
-    <div ref={wrapRef} style={{ position: 'relative', width: '100%' }}>
-      <div className="search-bar glass-surface">
+    <div ref={wrapRef} className="search-bar-wrap">
+      <div className="search-bar">
         <div style={{ position: 'relative' }}>
           <button
             type="button"
             className="engine-btn"
             onClick={() => setEngineOpen((v) => !v)}
             aria-label="切换搜索引擎"
+            aria-expanded={engineOpen}
+            aria-haspopup="menu"
           >
             <span>{parsed.hasPrefix ? parsed.provider.label : currentProvider.label}</span>
             <ChevronDown size={13} />
           </button>
 
-          {engineOpen && (
-            <div className="engine-popover" role="menu">
-              {SEARCH_PROVIDERS.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className={`result-item${p.id === providerId ? ' active' : ''}`}
-                  onClick={() => {
-                    setProviderId(p.id);
-                    setEngineOpen(false);
-                    inputRef.current?.focus({ preventScroll: true });
-                  }}
-                >
-                  <Globe size={14} />
-                  <span className="result-title" style={{ flex: 1 }}>
-                    {p.label}
-                  </span>
-                  <span className="result-badge">{p.prefix}</span>
-                </button>
-              ))}
-            </div>
-          )}
+          <div
+            className={`engine-popover${engineOpen ? ' open' : ''}`}
+            role="menu"
+            aria-hidden={!engineOpen}
+          >
+            {SEARCH_PROVIDERS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                role="menuitem"
+                className={`result-item${p.id === providerId ? ' active' : ''}`}
+                onClick={() => {
+                  setProviderId(p.id);
+                  try {
+                    localStorage.setItem(PROVIDER_STORAGE_KEY, p.id);
+                  } catch {
+                    // ignore
+                  }
+                  setEngineOpen(false);
+                  inputRef.current?.focus({ preventScroll: true });
+                }}
+              >
+                <Globe size={14} />
+                <span className="result-title" style={{ flex: 1 }}>
+                  {p.label}
+                </span>
+                <span className="result-badge">{p.prefix}</span>
+              </button>
+            ))}
+          </div>
         </div>
+
+        <Search size={15} className="search-lead-icon" aria-hidden="true" />
 
         <input
           ref={inputRef}
           type="text"
           className="search-input"
+          role="combobox"
+          aria-expanded={showDropdown}
+          aria-controls="nook-search-listbox"
+          aria-activedescendant={showDropdown && results[activeIdx] ? `search-opt-${activeIdx}` : undefined}
+          aria-autocomplete="list"
           value={query}
           onFocus={() => setFocused(true)}
           onChange={(e) => onQueryChange(e.target.value)}
@@ -308,25 +343,42 @@ export function SearchBar({
               if (chosen) chosen.action();
             }
           }}
-          placeholder="搜索服务、书签、容器，或输入网址直达..."
+          placeholder="搜索服务、书签或网址..."
           aria-label="搜索"
           autoComplete="off"
           spellCheck={false}
         />
+
+        {query.length > 0 ? (
+          <button
+            type="button"
+            className="search-clear-btn"
+            aria-label="清除搜索"
+            onClick={() => {
+              onQueryChange('');
+              inputRef.current?.focus({ preventScroll: true });
+            }}
+          >
+            <X size={14} />
+          </button>
+        ) : (
+          <kbd className="search-kbd" aria-hidden="true">/</kbd>
+        )}
       </div>
 
       {showDropdown && (
-        <div className="search-dropdown" role="listbox">
+        <div id="nook-search-listbox" className="search-dropdown" role="listbox">
           {results.map((r, idx) => {
             const headerKey = r.group === 'bookmark' ? 'service' : r.group;
             const showHeader = headerKey !== lastGroup;
             lastGroup = headerKey;
             return (
-              <div key={r.key}>
+              <div key={r.key} role="presentation">
                 {showHeader && (
-                  <div className="result-group-label">{GROUP_LABELS[r.group]}</div>
+                  <div className="result-group-label" role="presentation">{GROUP_LABELS[r.group]}</div>
                 )}
                 <button
+                  id={`search-opt-${idx}`}
                   type="button"
                   role="option"
                   aria-selected={idx === activeIdx}
@@ -339,7 +391,17 @@ export function SearchBar({
                 >
                   <span className="result-icon">
                     {r.icon ? (
-                      <img src={r.icon} alt="" loading="lazy" />
+                      <img
+                        src={r.icon}
+                        alt=""
+                        width={20}
+                        height={20}
+                        decoding="async"
+                        loading="lazy"
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).style.display = 'none';
+                        }}
+                      />
                     ) : r.group === 'direct' ? (
                       <ExternalLink size={14} />
                     ) : r.group === 'bookmark' ? (
@@ -363,4 +425,4 @@ export function SearchBar({
       )}
     </div>
   );
-}
+});

@@ -22,15 +22,15 @@ export function detectNetworkModeForHost(
   hostname: string,
   serverHint?: NetworkMode
 ): NetworkMode {
+  if (serverHint === 'lan' || serverHint === 'remote') {
+    return serverHint;
+  }
   const host = hostname.trim().toLowerCase();
   if (host.endsWith('.nas') || host.endsWith('.ts.net')) {
     return 'remote';
   }
   if (host && isPrivateHostname(host)) {
     return 'lan';
-  }
-  if (serverHint === 'lan' || serverHint === 'remote') {
-    return serverHint;
   }
   return 'remote';
 }

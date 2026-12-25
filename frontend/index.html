@@ -50,6 +50,23 @@
               document.documentElement.setAttribute('data-scenic-glass', prefs.scenicGlass);
             }
           }
+          if (document.documentElement.getAttribute('data-theme') === 'scenic') {
+            var wp = '/wallpapers/auckland-sunny.webp';
+            if (rawPrefs) {
+              try {
+                var parsedWp = JSON.parse(rawPrefs);
+                if (parsedWp && typeof parsedWp.scenicWallpaper === 'string' && parsedWp.scenicWallpaper.trim()) {
+                  wp = parsedWp.scenicWallpaper.trim().replace(/['"\\()]/g, '');
+                }
+              } catch (e2) {}
+            }
+            var link = document.createElement('link');
+            link.rel = 'preload';
+            link.as = 'image';
+            link.href = wp;
+            link.setAttribute('fetchpriority', 'high');
+            document.head.appendChild(link);
+          }
         } catch (e) {
           document.documentElement.setAttribute('data-theme', 'paper');
         }

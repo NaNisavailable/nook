@@ -1,3 +1,4 @@
+import { memo, useEffect, useState } from 'react';
 import { ChevronDown, Globe } from 'lucide-react';
 import type {
   DockerContainer,
@@ -24,24 +25,30 @@ function parsePct(pctStr?: string): number {
   return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0;
 }
 
-function ServiceIcon({ src, name, eager }: { src?: string; name: string; eager?: boolean }) {
-  if (!src) {
+function ServiceIcon({ src, eager }: { src?: string; eager?: boolean }) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  if (!src || failed) {
     return (
-      <span className="service-icon-box">
+      <span className="service-icon-box" aria-hidden="true">
         <Globe size={18} style={{ color: 'var(--ink-2)' }} />
       </span>
     );
   }
   return (
-    <span className="service-icon-box">
+    <span className="service-icon-box" aria-hidden="true">
       <img
         src={src}
-        alt={name}
+        alt=""
+        width={36}
+        height={36}
+        decoding="async"
         loading={eager ? 'eager' : 'lazy'}
-        fetchPriority={eager ? 'high' : undefined}
-        onError={(e) => {
-          (e.currentTarget as HTMLImageElement).style.visibility = 'hidden';
-        }}
+        onError={() => setFailed(true)}
       />
     </span>
   );
@@ -101,9 +108,14 @@ function VpsNodeCard({
             <img
               src={item.icon}
               alt=""
+              width={22}
+              height={16}
+              decoding="async"
               className="vps-flag"
               loading={eager ? 'eager' : 'lazy'}
-              fetchPriority={eager ? 'high' : undefined}
+              onError={(e) => {
+                (e.currentTarget as HTMLImageElement).style.display = 'none';
+              }}
             />
           )}
           <span className="vps-name">{item.name}</span>
@@ -140,7 +152,7 @@ function VpsNodeCard({
   );
 }
 
-export function ServiceGrid({
+export const ServiceGrid = memo(function ServiceGrid({
   groups,
   mode,
   openInNewTab,
@@ -149,6 +161,10 @@ export function ServiceGrid({
   collapsed,
   onToggleCollapse,
 }: ServiceGridProps) {
+  if (groups.length === 0) {
+    return <div className="empty-state">暂无配置的服务分组。</div>;
+  }
+
   return (
     <div className="groups-stack">
       {groups.map((grp, idx) => {
@@ -162,7 +178,7 @@ export function ServiceGrid({
 
         return (
           <section
-            key={grp.name}
+            key={`${grp.name}-${idx}`}
             id={`group-${idx}`}
             className={`service-group-section${grp.layout === 'vps' ? ' service-group-vps' : ''}${isCollapsed ? ' is-collapsed' : ''}`}
           >
@@ -184,8 +200,8 @@ export function ServiceGrid({
                 <div className={`service-grid vps-grid ${colClass || 'cols-5'}`}>
                   {grp.items.map((item, itemIdx) => (
                     <VpsNodeCard
-                      eager={eagerGroup && itemIdx < 24}
-                      key={item.name}
+                      eager={eagerGroup && itemIdx < 12}
+                      key={`${item.name}-${itemIdx}`}
                       item={item}
                       node={item.komari_key ? komariNodes[item.komari_key] : undefined}
                       mode={mode}
@@ -204,15 +220,16 @@ export function ServiceGrid({
 
                     return (
                       <a
-                        key={item.name}
+                        key={`${item.name}-${itemIdx}`}
                         className="service-card glass-surface"
                         href={url}
                         target={openInNewTab ? '_blank' : undefined}
                         rel={openInNewTab ? 'noopener noreferrer' : undefined}
+                        aria-label={item.name}
                         data-tooltip={item.name}
                         title={`${item.name}${item.description ? ` — ${item.description}` : ''} (${formatShortHost(url)})`}
                       >
-                        <ServiceIcon src={item.icon} name={item.name} eager={eagerGroup && itemIdx < 24} />
+                        <ServiceIcon src={item.icon} eager={eagerGroup && itemIdx < 12} />
                         <div className="service-body">
                           <div className="service-title-row">
                             <span className="service-title">{item.name}</span>
@@ -245,4 +262,4 @@ export function ServiceGrid({
       })}
     </div>
   );
-}
+});

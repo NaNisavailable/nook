@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Check, Settings } from 'lucide-react';
+import { memo, useEffect, useRef, useState } from 'react';
+import { Check, Settings, X } from 'lucide-react';
 import type { NetworkMode, ThemeId } from '../types';
 import type { UiPrefs } from '../lib/prefs';
 import { THEMES, WALLPAPER_PRESETS, type WireframeId } from '../lib/themes';
@@ -135,7 +135,7 @@ function ThemeWireframe({ id }: { id: WireframeId }) {
   );
 }
 
-export function SettingsPopover({
+export const SettingsPopover = memo(function SettingsPopover({
   open,
   onOpenChange,
   theme,
@@ -150,6 +150,13 @@ export function SettingsPopover({
 }: SettingsPopoverProps) {
   const [urlDraft, setUrlDraft] = useState(prefs.scenicWallpaper);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = popoverRef.current;
+    if (!el) return;
+    (el as HTMLDivElement & { inert: boolean }).inert = !open;
+  }, [open]);
 
   useEffect(() => {
     setUrlDraft(prefs.scenicWallpaper);
@@ -194,14 +201,39 @@ export function SettingsPopover({
         <span>设置</span>
       </button>
 
-      {open && (
-        <div className="theme-popover settings-popover" role="dialog" aria-label="页面设置">
-          <div className="settings-section">
+      <div
+        className={`settings-scrim${open ? ' open' : ''}`}
+        onClick={() => onOpenChange(false)}
+        aria-hidden="true"
+      />
+      <div
+        ref={popoverRef}
+        className={`theme-popover settings-popover${open ? ' open' : ''}`}
+        role="dialog"
+        aria-label="页面设置"
+        aria-hidden={!open}
+      >
+            <div className="settings-sheet-head">
+              <span className="settings-sheet-handle" aria-hidden="true" />
+              <div className="settings-sheet-bar">
+                <span className="settings-sheet-title">页面设置</span>
+                <button
+                  type="button"
+                  className="drawer-close"
+                  onClick={() => onOpenChange(false)}
+                  aria-label="关闭设置"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+            <div className="settings-section">
             <div className="theme-popover-title">访问网络</div>
             <div className="settings-net-row">
               <div className="settings-seg" role="group" aria-label="网络模式">
                 <button
                   type="button"
+                  aria-pressed={networkMode === 'lan'}
                   className={`settings-seg-btn${networkMode === 'lan' ? ' active' : ''}`}
                   onClick={() => onNetworkModeChange('lan')}
                 >
@@ -209,6 +241,7 @@ export function SettingsPopover({
                 </button>
                 <button
                   type="button"
+                  aria-pressed={networkMode === 'remote'}
                   className={`settings-seg-btn${networkMode === 'remote' ? ' active' : ''}`}
                   onClick={() => onNetworkModeChange('remote')}
                 >
@@ -298,11 +331,9 @@ export function SettingsPopover({
                   <button
                     key={t.id}
                     type="button"
+                    aria-pressed={active}
                     className={`theme-card${active ? ' active' : ''}`}
-                    onClick={() => {
-                      onThemeChange(t.id);
-                      onOpenChange(false);
-                    }}
+                    onClick={() => onThemeChange(t.id)}
                   >
                     <div
                       className="theme-swatch"
@@ -335,6 +366,7 @@ export function SettingsPopover({
                       <button
                         key={wp.id}
                         type="button"
+                        aria-pressed={active}
                         className={`wp-thumb${active ? ' active' : ''}`}
                         style={{ backgroundImage: `url('${wp.url}')` }}
                         onClick={() =>
@@ -411,7 +443,6 @@ export function SettingsPopover({
           )}
 
         </div>
-      )}
     </div>
   );
-}
+});

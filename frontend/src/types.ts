@@ -124,4 +124,5 @@ export interface TelemetryResponse {
   docker: DockerSnapshot;
   komari: KomariSnapshot;
   updated_at: string;
+  generated_at_ms?: number;
 }
