@@ -2,11 +2,11 @@
 
 个人 NAS 和 Homelab 启动页。用 Go 编译成单个二进制并内嵌 Preact 前端，服务入口、书签、主机状态和 Docker 容器都放在一个页面里。
 
-![Nook paper 主题](docs/images/paper.svg)
+![Nook paper 主题](https://cdn.jsdelivr.net/gh/NaNisavailable/nook@main/docs/images/paper.svg)
 
 | scenic 壁纸主题 | sidebar 深色主题 | 移动端 |
 |---|---|---|
-| ![Nook scenic 主题](docs/images/scenic.svg) | ![Nook sidebar 主题](docs/images/sidebar.svg) | ![Nook 移动端](docs/images/mobile.svg) |
+| ![Nook scenic 主题](https://cdn.jsdelivr.net/gh/NaNisavailable/nook@main/docs/images/scenic.svg) | ![Nook sidebar 主题](https://cdn.jsdelivr.net/gh/NaNisavailable/nook@main/docs/images/sidebar.svg) | ![Nook 移动端](https://cdn.jsdelivr.net/gh/NaNisavailable/nook@main/docs/images/mobile.svg) |
 
 - 服务端把服务列表、书签和初始监控快照直接写进首屏 HTML，当前构建首屏静态资源约 33.0KB gzip（HTML 壳 1.3KB + JS 21.0KB + CSS 10.7KB），共 3 个请求；内联配置与遥测体积随服务数量变化。
 - 根据访问域名自动判断局域网或远程地址，卡片角标标明当前走哪条线路。
