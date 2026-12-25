@@ -124,14 +124,30 @@ func clientIP(r *http.Request) string {
 	// Behind a reverse proxy (e.g. Lucky) every request shares the proxy
 	// IP; trust forwarded headers only when the peer is loopback/private.
 	if ip := net.ParseIP(host); ip != nil && (ip.IsLoopback() || ip.IsPrivate()) {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			first := strings.TrimSpace(strings.Split(xff, ",")[0])
-			if net.ParseIP(first) != nil {
-				return first
-			}
-		}
 		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); net.ParseIP(xri) != nil {
 			return xri
+		}
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			parts := strings.Split(xff, ",")
+			var fallback string
+			// Walk right-to-left so a spoofed leftmost XFF value cannot
+			// bypass rate limiting, while skipping internal proxy hops.
+			for i := len(parts) - 1; i >= 0; i-- {
+				cand := strings.TrimSpace(parts[i])
+				pip := net.ParseIP(cand)
+				if pip == nil {
+					continue
+				}
+				if fallback == "" {
+					fallback = cand
+				}
+				if !pip.IsLoopback() && !pip.IsPrivate() {
+					return cand
+				}
+			}
+			if fallback != "" {
+				return fallback
+			}
 		}
 	}
 	return host

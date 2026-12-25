@@ -15,6 +15,10 @@ func TestDetectNetworkMode(t *testing.T) {
 	}
 	defer store.Close()
 
+	if !store.Snapshot().Config.Docker.Enabled {
+		t.Errorf("default Docker.Enabled = false, want true")
+	}
+
 	cases := []struct {
 		host string
 		want string

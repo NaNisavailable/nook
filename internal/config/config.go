@@ -47,8 +47,6 @@ type DockerConfig struct {
 	PollIntervalSeconds int    `yaml:"poll_interval_seconds" json:"poll_interval_seconds"`
 }
 
-// KomariConfig: URL/APIKey are filled from KOMARI_URL/KOMARI_API_KEY env only;
-// config.yaml values for url/api_key are ignored.
 // KomariConfig: URL/API key come only from KOMARI_URL / KOMARI_API_KEY
 // env (.env); config.yaml only tunes polling.
 type KomariConfig struct {
@@ -137,6 +135,7 @@ func defaultAppConfig() AppConfig {
 			PollIntervalSeconds: 3,
 		},
 		Docker: DockerConfig{
+			Enabled:             true,
 			Socket:              "/var/run/docker.sock",
 			PollIntervalSeconds: 5,
 		},
