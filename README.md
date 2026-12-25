@@ -1,6 +1,6 @@
 # Nook
 
-个人 NAS / Homelab 启动页：一个页面放下所有服务入口、书签、主机与 Docker 状态，打开即现。
+个人 NAS 和 Homelab 启动页。用 Go 编译成单个二进制并内嵌 Preact 前端，服务入口、书签、主机状态和 Docker 容器都放在一个页面里。
 
 ![Nook paper 主题](docs/images/paper.svg)
 
@@ -8,12 +8,12 @@
 |---|---|
 | ![Nook scenic 主题](docs/images/scenic.svg) | ![Nook sidebar 主题](docs/images/sidebar.svg) |
 
-- **快**：Go 单二进制内嵌前端，首屏数据直接写进 HTML，打开零等待（见[速度](#速度)）
-- **局域网 / 远程自动切换**：在家用内网地址、出门用远程地址，每张卡片有小标签标明实际走哪条
-- **可选鉴权**：设一个环境变量即启用 Key 登录，不设就是无鉴权
-- **Docker 管理**：抽屉里看容器状态，可直接停止 / 重启
-- 8 套主题、全局直打搜索、主机与 Komari 节点监控、配置热重载
-- 站点名字可在设置里自定义（覆盖 `config.yaml` 的 `title`，清空回退），改完即时生效
+- 服务端把服务列表、书签和初始监控快照直接写进首屏 HTML，首屏 JS 约 21KB gzip、CSS 约 11KB gzip，共 3 个请求。
+- 根据访问域名自动判断局域网或远程地址，卡片角标标明当前走哪条线路。
+- 设置一个环境变量就能启用 Key 鉴权，不设时跳过登录。
+- 挂载 Docker socket 后，可在抽屉里查看中文状态并停止、重启或启动容器。
+- 提供 8 套主题（含可换壁纸的 `scenic` 浅色/深色玻璃）、移动端双列布局、吸顶分类跳转和纯图标模式。
+- 在页面任意位置直接打字或按 `/` 搜索服务、书签和容器，支持 `@g`/`@b`/`@ddg`/`@bd`/`@gh` 切搜索引擎。
 
 ## 快速开始
 
@@ -26,13 +26,13 @@ cp .env.example .env               # 必填：本地变量（鉴权 Key 等）�
 docker compose up -d --build
 ```
 
-打开 `http://<你的IP>:12345`。改 `config/` 下的 YAML 保存即生效，不用重启。
+打开 `http://<你的IP>:12345`。修改 `config/` 下的 YAML 保存后自动生效，不需要重启容器。
 
-更新：`git pull && docker compose up -d --build`。`docker-compose.yml`、`.env`、`config/` 都不进 git，你改的端口 / 路径 / 网络和变量 pull 都不会覆盖。
+更新时执行 `git pull && docker compose up -d --build`。`docker-compose.yml`、`.env` 和 `config/` 都不进 git，拉取代码不会覆盖你的端口、路径、网络或环境变量。
 
 ## 配置
 
-只改三个文件，都在 `config/` 下：`services.yaml`（服务卡片）、`bookmarks.yaml`（书签）、`config.yaml`（标题、主题、网络规则等）。
+平时只需要改 `config/` 下的三个文件：`services.yaml`（服务卡片）、`bookmarks.yaml`（书签）和 `config.yaml`（标题、默认主题、网络规则和轮询间隔）。
 
 最小可用的 `services.yaml`：
 
@@ -48,68 +48,74 @@ groups:
         container: "emby"              # 可选：关联 Docker 容器，卡片显示状态点
 ```
 
-关键字段：
+常用字段说明：
 
 | 字段 | 作用 |
 |---|---|
 | `url_lan` | 局域网模式下卡片打开的地址 |
 | `url_remote` | 远程模式下卡片打开的地址 |
-| 只填一个 | 另一模式下自动回退到这个地址，卡片标签会标明实际用的模式（回退时标签带描边，悬停有说明） |
-| `network.lan_hosts` / `network.remote_hosts` | 在 `config.yaml` 里定义哪些访问入口算局域网 / 远程，支持 `*` 通配 |
-| `NOOK_AUTH_KEY` | 环境变量，设了才启用鉴权，见下 |
+| 只填一个 | 另一模式下自动回退到已填地址，标签带描边提示，悬停显示说明 |
+| `network.lan_hosts` / `network.remote_hosts` | 在 `config.yaml` 里定义哪些入口域名算局域网或远程，支持 `*` 通配 |
+| `NOOK_AUTH_KEY` | 在 `.env` 中设置后启用鉴权 |
+| `TRUSTED_PROXIES` | 经非回环反向代理访问时，在 `.env` 里填写反代 IP 或 CIDR |
 
-`config.yaml` 其余字段（主题、搜索引擎、主机/Docker 轮询等）看 `config.example/config.yaml` 里的注释即可。
+其余选项（默认主题、搜索引擎、主机磁盘路径与轮询间隔）看 `config.example/config.yaml` 里的注释。
 
-## 局域网 / 远程自动判断
+## 局域网与远程自动判断
 
-按你打开 Nook 的入口地址判断，不用手动切：
+Nook 按你打开页面时用的入口地址决定线路：
 
 | 你从哪里打开 Nook | 模式 | 卡片用哪个地址 |
 |---|---|---|
-| `192.168.x.x`、`10.x`、`172.16–31.x`、`localhost`、`*.local` | 局域网 | `url_lan` |
+| `192.168.x.x`、`10.x`、`172.16~31.x`、`localhost`、`*.local` | 局域网 | `url_lan` |
 | `*.nas`（如 `home.nas:666`）、`*.ts.net`、公网域名 | 远程 | `url_remote` |
 
-- 每张卡片右下角有「局域网」或「远程」小标签，一眼看出实际走哪条；回退到另一模式地址时标签带描边。
-- 设置里可手动切换模式，但只对当前入口生效：换个入口地址打开会重新自动判断，不会粘住。
-- 规则可改：`config.yaml` 的 `network.lan_hosts` / `network.remote_hosts`。
+每张卡片右下角会显示「局域网」或「远程」小标签。如果只填了一侧地址，回退时标签会带描边。你也可以在设置里临时切换模式，这个选择只对当前入口生效，换个入口地址打开时会重新自动判断。
 
-> 卡片走了局域网地址但你以为该走远程？先看标签：带描边说明这个服务没填 `url_remote`，在 `services.yaml` 里补上即可。
+## 鉴权与反向代理
 
-## 鉴权（可选）
-
-在 `.env` 里填一串长随机字符（没有就先 `cp .env.example .env`），然后重启容器：
+在 `.env` 里填入一串长随机字符并重启容器即可开启登录验证（没有 `.env` 时先 `cp .env.example .env`）：
 
 ```bash
 NOOK_AUTH_KEY=请换成一串足够长的随机字符
 ```
 
-`.env` 不进 git，`git pull` 更新 compose 也不会冲掉你的 Key。
+不设置 `NOOK_AUTH_KEY` 时直接进入首页。启用后，未登录访问只返回一个约 3KB 的验证页，不下发任何服务数据或监控信息；登录时可选保持 1 天、7 天（默认）、30 天或永久。所有 API 和静态资源 `/icons/`、`/custom-wallpapers/` 都需要登录，退出入口在「设置 > 账户」。修改或删除 `NOOK_AUTH_KEY` 并重启容器，原有登录态会失效或关闭鉴权。
 
-- 不设 = 无鉴权，和旧版一致。
-- 设了之后，未登录只看到一个极轻的验证页（不加载 App、不下发任何服务数据）；输 Key 时可选保持登录 1 天 / 7 天（默认）/ 30 天 / 永久。
-- 所有接口（含 Docker 停止 / 重启）都要求登录；退出在「设置 → 账户」。
-- 改掉或删掉 `.env` 里的 `NOOK_AUTH_KEY` 并重启容器，即可换 Key（旧登录随之失效）或关闭鉴权。
-- 连续输错 5 次限速 10 分钟。公网访问请放在 HTTPS 反向代理之后（局域网 HTTP 下 Cookie 不带 Secure）。
-- **反向代理部署（Lucky / Nginx / Caddy 等）**：默认仅信任回环地址的 `X-Forwarded-*` 头。若反向代理的来源 IP 位于局域网或 Docker 网桥（如 `172.17.0.1`、`192.168.x.x`），请在 `.env` 中设置 `TRUSTED_PROXIES=<反代 IP 或 CIDR>`（例如 `TRUSTED_PROXIES=127.0.0.1/32,172.17.0.0/16,192.168.0.0/16`），否则所有访客会共享同一个登录限流桶，且 HTTPS 反代下 Cookie 不会带 `Secure`。
+连续输错 5 次会限流 10 分钟。如果经 Lucky、Nginx 或 Caddy 等反向代理访问，且反代的来源 IP 在 Docker 网桥或局域网（例如 `172.17.0.1`、`192.168.x.x`），请在 `.env` 里配置：
 
-## Docker 控制
+```bash
+TRUSTED_PROXIES=127.0.0.1/32,172.17.0.0/16,192.168.0.0/16
+```
 
-挂载了 Docker socket 时（compose 默认已挂），页面会出现 Docker 抽屉：看每个容器状态，可直接**停止**（带确认）/ **重启**，已停止的显示**启动**。没挂 socket 就自动隐藏，不报错。
+服务端默认只信任回环地址的 `X-Forwarded-*` 头。不填 `TRUSTED_PROXIES` 的话，所有经反代进入的访客会共用同一个限流桶，HTTPS 反代下的 Cookie 也不会带 `Secure`。
 
-注意：没开鉴权时，任何能打开页面的人都能停容器。暴露到局域网之外前请先设 `NOOK_AUTH_KEY`。
+## Docker 管理
 
-## 速度
+挂载 Docker socket 后（`docker-compose.example.yml` 默认已挂），顶栏会出现 Docker 抽屉。容器状态、健康检查和运行时长会显示为中文，筛选栏也支持直接搜「运行中」「已停止」「健康」。
 
-首屏是第一优先级，做法就四条：
+只有在打开抽屉时，服务端才会按需拉取容器 CPU 和内存占用；无活跃客户端超过 30 秒后轮询自动降频到 60 秒。抽屉里可以启动已停止容器，或者重启、停止运行中的容器（停止和重启运行中容器需要二次确认），并自动保护 Nook 自身容器不被误停。
 
-1. **数据内联**：服务列表和监控快照直接写进首屏 HTML，没有请求瀑布，打开即现。
-2. **包小**：前端用 Preact，首屏 JS 约 20KB（gzip）；设置面板、Docker 抽屉按需加载，不进首屏。
-3. **缓存足**：带哈希的静态资源一年强缓存，HTML 带 ETag，内容没变返回 304。
-4. **鉴权零开销**：已登录只多一次本地签名校验（微秒级），请求数不变；未登录的验证页只有约 3KB。
+注意 Docker socket 即使挂为 `:ro` 也允许通过 API 启停容器，暴露到局域网外之前请先设置 `NOOK_AUTH_KEY`。
 
-## 其他
+## 速度与缓存
 
-- **主题**：右上角设置切换，8 套（含自定义壁纸：图片放 `config/images/`，设置里填 `/custom-wallpapers/文件名`，或填外部 URL）。
-- **搜索**：页面任意位置直接打字（或按 `/`）聚焦搜索，同时搜服务、书签、容器；`@g`/`@b`/`@ddg`/`@bd`/`@gh` 切搜索引擎。
-- **Komari 节点探针**：只在 `.env` 配置 `KOMARI_URL` + `KOMARI_API_KEY`，重启容器生效；设置界面不再提供填写。若 Komari 使用自签 HTTPS 证书，可在 `.env` 中额外设置 `KOMARI_INSECURE_SKIP_VERIFY=true`（默认 `false`）。旧版存在 `config/data/` 的 key 和缓存文件已不再读取，请把 key 挪到 `.env`（文件可自行删除）。节点卡片用分组 `layout: "vps"` + 条目 `komari_key`。
-- **本地编译**（不用 Docker）：需 Go 1.24+ 与 Node 22+，`make build` 后 `PORT=8080 CONFIG_DIR=./config ./nook`。
+服务端在输出 HTML 时直接内联 `window.__BOOTSTRAP__` 和 `window.__TELEMETRY__`，页面挂载阶段不再重复请求一次配置和监控。前端基于 Preact，设置面板和 Docker 抽屉按需懒加载。
+
+带哈希的 `/assets/*` 返回一年 `immutable` 缓存，HTML 带 `ETag` 和预压缩 gzip。本地 `/icons/` 和 `/custom-wallpapers/` 资源由服务端根据文件纳秒级 `mtime` 自动追加 `?v=` 版本号，并返回 30 天 `private, max-age=2592000, immutable` 强缓存：日常访问不会触发多余 304，替换同名图标或壁纸后刷新页面就能拿到新文件。两类用户目录均通过 `os.OpenRoot` 隔离并附带沙箱 CSP 响应头。
+
+## 界面、主题与探针
+
+- 主题切换在右上角设置里，共 8 套：`paper`、`industrial`、`sidebar`、`code`、`desk`、`scenic`、`brutal`、`velvet`。选择 `scenic` 时可切换浅色或深色玻璃，自定义壁纸放入 `config/images/` 后填 `/custom-wallpapers/文件名`，也可填外部图片 URL。
+- 设置里可以自定义站点标题（留空回退 `config.yaml` 的 `title`），并单独开关主机状态栏、卡片标题和简介；同时隐藏标题和简介后会切换为紧凑纯图标模式。
+- 手机端使用双列服务网格、吸顶搜索框和分类快捷跳转条，设置弹窗改为底部抽屉。
+- Komari 节点探针通过 `.env` 的 `KOMARI_URL` 和 `KOMARI_API_KEY` 配置，重启容器生效；如果 Komari 使用自签 HTTPS 证书，可额外加上 `KOMARI_INSECURE_SKIP_VERIFY=true`（默认为 `false`）。节点卡片在 `services.yaml` 中使用分组 `layout: "vps"` 和条目 `komari_key`。
+
+## 本地编译
+
+不用 Docker 时，需要 Go 1.24+ 和 Node 22+：
+
+```bash
+make build
+PORT=8080 CONFIG_DIR=./config ./nook
+```

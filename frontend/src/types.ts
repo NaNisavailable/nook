@@ -71,6 +71,7 @@ export interface BootstrapResponse {
   request_host: string;
   config_version: number;
   auth_enabled?: boolean;
+  wallpaper_versions?: Record<string, string>;
 }
 
 export interface HostStats {

@@ -193,7 +193,30 @@ func (s *Server) versionIconURL(raw string) string {
 	if err != nil || info.IsDir() {
 		return raw
 	}
-	return fmt.Sprintf("%s?v=%d", raw, info.ModTime().Unix())
+	return fmt.Sprintf("%s?v=%d", raw, info.ModTime().UnixNano())
+}
+
+func (s *Server) wallpaperVersions() map[string]string {
+	entries, err := os.ReadDir(filepath.Join(s.store.Dir(), "images"))
+	if err != nil || len(entries) == 0 {
+		return nil
+	}
+	var out map[string]string
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || strings.HasPrefix(name, ".") {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || info.IsDir() {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]string)
+		}
+		out["/custom-wallpapers/"+name] = fmt.Sprintf("%d", info.ModTime().UnixNano())
+	}
+	return out
 }
 
 func (s *Server) versionServices(groups []config.ServiceGroup) []config.ServiceGroup {
@@ -245,7 +268,7 @@ func (s *Server) buildBootstrapPayload(r *http.Request) map[string]any {
 	}
 	detectedMode := s.store.DetectNetworkMode(hostHeader)
 
-	return map[string]any{
+	payload := map[string]any{
 		"config":         snap.Config,
 		"services":       s.versionServices(snap.Services),
 		"bookmarks":      s.versionBookmarks(snap.Bookmarks),
@@ -254,6 +277,10 @@ func (s *Server) buildBootstrapPayload(r *http.Request) map[string]any {
 		"config_version": snap.Version,
 		"auth_enabled":   s.authEnabled(),
 	}
+	if wpVers := s.wallpaperVersions(); len(wpVers) > 0 {
+		payload["wallpaper_versions"] = wpVers
+	}
+	return payload
 }
 
 func (s *Server) buildTelemetryPayload() map[string]any {

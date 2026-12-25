@@ -153,9 +153,9 @@ export function App() {
 
   const updatePrefs = useCallback((next: UiPrefs) => {
     setPrefs(next);
-    applyPrefsToDocument(next);
+    applyPrefsToDocument(next, bootstrap?.wallpaper_versions);
     savePrefs(next);
-  }, []);
+  }, [bootstrap?.wallpaper_versions]);
 
   const toggleCollapse = useCallback((key: string) => {
     setCollapsed((prev) => {
@@ -193,10 +193,10 @@ export function App() {
     });
   }, []);
 
-  // Sync custom wallpaper & display attributes on mount
+  // Sync custom wallpaper & display attributes on mount and when server wallpaper versions update
   useEffect(() => {
-    applyPrefsToDocument(prefs);
-  }, []);
+    applyPrefsToDocument(prefs, bootstrap?.wallpaper_versions);
+  }, [prefs, bootstrap?.wallpaper_versions]);
 
   useEffect(() => {
     dockerOpenRef.current = dockerOpen;

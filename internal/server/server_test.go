@@ -217,16 +217,27 @@ func TestLoginRateLimitAndTrustedProto(t *testing.T) {
 func TestIconMtimeVersioningAndImmutableCache(t *testing.T) {
 	srv, dir := newFullTestServer(t, "")
 	iconDir := filepath.Join(dir, "icons")
+	imgDir := filepath.Join(dir, "images")
 	if err := os.MkdirAll(iconDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
+		t.Fatalf("MkdirAll icons: %v", err)
+	}
+	if err := os.MkdirAll(imgDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll images: %v", err)
 	}
 	iconPath := filepath.Join(iconDir, "app.png")
 	if err := os.WriteFile(iconPath, []byte("png1"), 0o644); err != nil {
 		t.Fatalf("WriteFile icon: %v", err)
 	}
-	t1 := time.Unix(1700000100, 0)
+	wpPath := filepath.Join(imgDir, "bg.webp")
+	if err := os.WriteFile(wpPath, []byte("webp1"), 0o644); err != nil {
+		t.Fatalf("WriteFile wallpaper: %v", err)
+	}
+	t1 := time.Unix(1700000100, 123456000)
 	if err := os.Chtimes(iconPath, t1, t1); err != nil {
-		t.Fatalf("Chtimes t1: %v", err)
+		t.Fatalf("Chtimes icon t1: %v", err)
+	}
+	if err := os.Chtimes(wpPath, t1, t1); err != nil {
+		t.Fatalf("Chtimes wp t1: %v", err)
 	}
 
 	servicesYAML := `groups:
@@ -256,7 +267,7 @@ func TestIconMtimeVersioningAndImmutableCache(t *testing.T) {
 	}
 
 	h := srv.Handler()
-	fetchBootstrap := func() (svcGroupIcon, svcItemIcon, remoteIcon, bmIcon string) {
+	fetchBootstrap := func() (svcGroupIcon, svcItemIcon, remoteIcon, bmIcon, wpVer string) {
 		t.Helper()
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/bootstrap", nil))
@@ -275,40 +286,52 @@ func TestIconMtimeVersioningAndImmutableCache(t *testing.T) {
 					Icon string `json:"icon"`
 				} `json:"items"`
 			} `json:"bookmarks"`
+			WallpaperVersions map[string]string `json:"wallpaper_versions"`
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
 			t.Fatalf("unmarshal: %v", err)
 		}
-		return payload.Services[0].Icon, payload.Services[0].Items[0].Icon, payload.Services[0].Items[1].Icon, payload.Bookmarks[0].Items[0].Icon
+		return payload.Services[0].Icon, payload.Services[0].Items[0].Icon, payload.Services[0].Items[1].Icon, payload.Bookmarks[0].Items[0].Icon, payload.WallpaperVersions["/custom-wallpapers/bg.webp"]
 	}
 
-	gIcon, iIcon, rIcon, bIcon := fetchBootstrap()
-	wantV1 := "/icons/app.png?v=1700000100"
+	gIcon, iIcon, rIcon, bIcon, wpVer1 := fetchBootstrap()
+	wantV1 := "/icons/app.png?v=1700000100123456000"
 	if gIcon != wantV1 || iIcon != wantV1 || bIcon != wantV1 {
 		t.Fatalf("want %q for local icons, got group=%q item=%q bm=%q", wantV1, gIcon, iIcon, bIcon)
+	}
+	if wpVer1 != "1700000100123456000" {
+		t.Fatalf("want wallpaper version 1700000100123456000, got %q", wpVer1)
 	}
 	if rIcon != "https://example.com/icon.png" {
 		t.Fatalf("external icon should stay untouched, got %q", rIcon)
 	}
 
-	// Updating mtime changes ?v= immediately on next bootstrap.
-	t2 := time.Unix(1700000200, 0)
+	// Sub-second mtime bump changes ?v= immediately on next bootstrap.
+	t2 := time.Unix(1700000100, 987654000)
 	if err := os.Chtimes(iconPath, t2, t2); err != nil {
-		t.Fatalf("Chtimes t2: %v", err)
+		t.Fatalf("Chtimes icon t2: %v", err)
 	}
-	gIcon2, iIcon2, _, bIcon2 := fetchBootstrap()
-	wantV2 := "/icons/app.png?v=1700000200"
+	if err := os.Chtimes(wpPath, t2, t2); err != nil {
+		t.Fatalf("Chtimes wp t2: %v", err)
+	}
+	gIcon2, iIcon2, _, bIcon2, wpVer2 := fetchBootstrap()
+	wantV2 := "/icons/app.png?v=1700000100987654000"
 	if gIcon2 != wantV2 || iIcon2 != wantV2 || bIcon2 != wantV2 {
-		t.Fatalf("want %q after mtime bump, got group=%q item=%q bm=%q", wantV2, gIcon2, iIcon2, bIcon2)
+		t.Fatalf("want %q after sub-second mtime bump, got group=%q item=%q bm=%q", wantV2, gIcon2, iIcon2, bIcon2)
+	}
+	if wpVer2 != "1700000100987654000" {
+		t.Fatalf("want wallpaper version 1700000100987654000 after sub-second bump, got %q", wpVer2)
 	}
 
-	// Versioned icon request gets 30-day immutable cache header.
-	recIcon := httptest.NewRecorder()
-	h.ServeHTTP(recIcon, httptest.NewRequest(http.MethodGet, wantV2, nil))
-	if recIcon.Code != http.StatusOK {
-		t.Fatalf("GET %s = %d", wantV2, recIcon.Code)
-	}
-	if cc := recIcon.Header().Get("Cache-Control"); cc != "private, max-age=2592000, immutable" {
-		t.Fatalf("Cache-Control = %q, want private, max-age=2592000, immutable", cc)
+	// Versioned icon and wallpaper requests get 30-day immutable cache header.
+	for _, target := range []string{wantV2, "/custom-wallpapers/bg.webp?v=" + wpVer2} {
+		recAsset := httptest.NewRecorder()
+		h.ServeHTTP(recAsset, httptest.NewRequest(http.MethodGet, target, nil))
+		if recAsset.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d", target, recAsset.Code)
+		}
+		if cc := recAsset.Header().Get("Cache-Control"); cc != "private, max-age=2592000, immutable" {
+			t.Fatalf("GET %s Cache-Control = %q, want private, max-age=2592000, immutable", target, cc)
+		}
 	}
 }

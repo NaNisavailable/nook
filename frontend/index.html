@@ -6,9 +6,14 @@
     <title>Nook</title>
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!--__INLINE_DATA__-->
     <script>
       (function () {
         try {
+          var wpVers = window.__BOOTSTRAP__ && window.__BOOTSTRAP__.wallpaper_versions;
+          function verWp(u) {
+            return wpVers && wpVers[u] && u.indexOf('?') === -1 ? u + '?v=' + wpVers[u] : u;
+          }
           var legacy = {
             sunlit: 'paper',
             editorial: 'paper',
@@ -44,7 +49,7 @@
             }
             if (prefs && typeof prefs.scenicWallpaper === 'string' && prefs.scenicWallpaper.trim()) {
               var safeUrl = prefs.scenicWallpaper.trim().replace(/['"\\()]/g, '');
-              document.documentElement.style.setProperty('--custom-wallpaper', "url('" + safeUrl + "')");
+              document.documentElement.style.setProperty('--custom-wallpaper', "url('" + verWp(safeUrl) + "')");
             }
             if (prefs && (prefs.scenicGlass === 'light' || prefs.scenicGlass === 'dark')) {
               document.documentElement.setAttribute('data-scenic-glass', prefs.scenicGlass);
@@ -66,7 +71,7 @@
             var link = document.createElement('link');
             link.rel = 'preload';
             link.as = 'image';
-            link.href = wp;
+            link.href = verWp(wp);
             link.setAttribute('fetchpriority', 'high');
             document.head.appendChild(link);
           }
@@ -75,7 +80,6 @@
         }
       })();
     </script>
-    <!--__INLINE_DATA__-->
   </head>
   <body>
     <div id="root"></div>

@@ -59,7 +59,7 @@ export function savePrefs(prefs: UiPrefs): void {
   }
 }
 
-export function applyPrefsToDocument(prefs: UiPrefs): void {
+export function applyPrefsToDocument(prefs: UiPrefs, wallpaperVersions?: Record<string, string>): void {
   const root = document.documentElement;
   if (prefs.showTitle) {
     root.removeAttribute('data-hide-title');
@@ -77,7 +77,9 @@ export function applyPrefsToDocument(prefs: UiPrefs): void {
     root.setAttribute('data-hide-host', '1');
   }
   const safeUrl = sanitizeWallpaperUrl(prefs.scenicWallpaper || DEFAULT_SCENIC_WALLPAPER);
-  root.style.setProperty('--custom-wallpaper', `url('${safeUrl}')`);
+  const wpVer = wallpaperVersions?.[safeUrl];
+  const finalUrl = wpVer && !safeUrl.includes('?') ? `${safeUrl}?v=${wpVer}` : safeUrl;
+  root.style.setProperty('--custom-wallpaper', `url('${finalUrl}')`);
   root.setAttribute('data-scenic-glass', prefs.scenicGlass === 'dark' ? 'dark' : 'light');
 }
 
