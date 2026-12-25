@@ -81,8 +81,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/docker/{id}/{action}", s.requireAuth(requireCSRFHeader(http.HandlerFunc(s.handleDockerAction))))
 	mux.Handle("GET /api/suggest", s.requireAuth(http.HandlerFunc(s.handleSuggest)))
 
-	mux.Handle("/icons/", s.requireAuth(s.dirHandler("icons", "private, max-age=3600, must-revalidate")))
-	mux.Handle("/custom-wallpapers/", s.requireAuth(s.dirHandler("images", "private, max-age=3600, must-revalidate")))
+	mux.Handle("/icons/", s.requireAuth(s.dirHandler("icons", "private, max-age=604800, stale-while-revalidate=2592000")))
+	mux.Handle("/custom-wallpapers/", s.requireAuth(s.dirHandler("images", "private, max-age=604800, stale-while-revalidate=2592000")))
 
 	mux.HandleFunc("/", s.handleSPA)
 

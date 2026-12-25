@@ -50,6 +50,27 @@ func TestNoEnvDisabled(t *testing.T) {
 	}
 }
 
+func TestEnvInsecureSkipVerifyOverride(t *testing.T) {
+	t.Setenv("KOMARI_URL", "https://env.example.com")
+	t.Setenv("KOMARI_API_KEY", "env-key")
+
+	t.Setenv("KOMARI_INSECURE_SKIP_VERIFY", "true")
+	pTrue := NewPoller(func() config.KomariConfig {
+		return config.KomariConfig{InsecureSkipVerify: false}
+	})
+	if !pTrue.EffectiveConfig().InsecureSkipVerify {
+		t.Fatal("expected KOMARI_INSECURE_SKIP_VERIFY=true to override config false")
+	}
+
+	t.Setenv("KOMARI_INSECURE_SKIP_VERIFY", "false")
+	pFalse := NewPoller(func() config.KomariConfig {
+		return config.KomariConfig{InsecureSkipVerify: true}
+	})
+	if pFalse.EffectiveConfig().InsecureSkipVerify {
+		t.Fatal("expected KOMARI_INSECURE_SKIP_VERIFY=false to override config true")
+	}
+}
+
 func TestFetchRPCAndMath(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req rpcRequest

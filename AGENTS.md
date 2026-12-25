@@ -16,7 +16,7 @@
 ## 2. 项目结构与常用命令
 
 - **技术栈**：Go 1.24（`embed.go` 打包 `frontend/dist` 为单文件二进制） + Vite 6 + TypeScript + Preact（`preact/compat`） + `lucide-react`。
-- **常用命令**（在 `/Users/liangzai/Documents/project/nook` 下运行）：
+- **常用命令**（在仓库根目录运行）：
   - 本地运行：`make dev`（或 `PORT=8080 CONFIG_DIR=./config ./nook`）
   - 前端热更新：`npm --prefix frontend run dev`（`/api`、`/icons`、`/custom-wallpapers` 已代理到 `127.0.0.1:8080`）
   - 完整构建：`make build`（执行 `tsc -b && vite build` 并编译 Go 二进制 `nook`）

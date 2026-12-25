@@ -48,6 +48,7 @@ type Poller struct {
 	cfgGetter      func() config.KomariConfig
 	envURL         string
 	envAPIKey      string
+	envInsecure    *bool
 	clientMu       sync.Mutex
 	httpClient     *http.Client
 	httpTransport  *http.Transport
@@ -76,11 +77,25 @@ func (p *Poller) getClient(insecure bool) *http.Client {
 
 var nonAlnumRe = regexp.MustCompile(`[^a-z0-9]+`)
 
+func parseOptionalBoolEnv(name string) *bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(name))) {
+	case "1", "true", "yes":
+		v := true
+		return &v
+	case "0", "false", "no":
+		v := false
+		return &v
+	default:
+		return nil
+	}
+}
+
 func NewPoller(cfgGetter func() config.KomariConfig) *Poller {
 	return &Poller{
-		cfgGetter: cfgGetter,
-		envURL:    strings.TrimRight(strings.TrimSpace(os.Getenv("KOMARI_URL")), "/"),
-		envAPIKey: strings.TrimSpace(os.Getenv("KOMARI_API_KEY")),
+		cfgGetter:   cfgGetter,
+		envURL:      strings.TrimRight(strings.TrimSpace(os.Getenv("KOMARI_URL")), "/"),
+		envAPIKey:   strings.TrimSpace(os.Getenv("KOMARI_API_KEY")),
+		envInsecure: parseOptionalBoolEnv("KOMARI_INSECURE_SKIP_VERIFY"),
 		snapshot: Snapshot{
 			Source: "empty",
 			Nodes:  map[string]NodeEntry{},
@@ -90,8 +105,9 @@ func NewPoller(cfgGetter func() config.KomariConfig) *Poller {
 }
 
 // EffectiveConfig: URL and API key come only from KOMARI_URL /
-// KOMARI_API_KEY env (.env). config.yaml still provides poll interval
-// and insecure_skip_verify; its url/api_key fields are ignored.
+// KOMARI_API_KEY env (.env). KOMARI_INSECURE_SKIP_VERIFY overrides
+// config.yaml's insecure_skip_verify when set; config.yaml's url/api_key
+// fields are ignored.
 type effectiveConfig struct {
 	Enabled             bool
 	URL                 string
@@ -102,11 +118,15 @@ type effectiveConfig struct {
 
 func (p *Poller) EffectiveConfig() effectiveConfig {
 	cfg := p.cfgGetter()
+	insecure := cfg.InsecureSkipVerify
+	if p.envInsecure != nil {
+		insecure = *p.envInsecure
+	}
 	return effectiveConfig{
 		Enabled:             p.envURL != "" && p.envAPIKey != "",
 		URL:                 p.envURL,
 		APIKey:              p.envAPIKey,
-		InsecureSkipVerify:  cfg.InsecureSkipVerify,
+		InsecureSkipVerify:  insecure,
 		PollIntervalSeconds: cfg.PollIntervalSeconds,
 	}
 }

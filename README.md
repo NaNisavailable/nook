@@ -90,6 +90,7 @@ NOOK_AUTH_KEY=请换成一串足够长的随机字符
 - 所有接口（含 Docker 停止 / 重启）都要求登录；退出在「设置 → 账户」。
 - 改掉或删掉 `.env` 里的 `NOOK_AUTH_KEY` 并重启容器，即可换 Key（旧登录随之失效）或关闭鉴权。
 - 连续输错 5 次限速 10 分钟。公网访问请放在 HTTPS 反向代理之后（局域网 HTTP 下 Cookie 不带 Secure）。
+- **反向代理部署（Lucky / Nginx / Caddy 等）**：默认仅信任回环地址的 `X-Forwarded-*` 头。若反向代理的来源 IP 位于局域网或 Docker 网桥（如 `172.17.0.1`、`192.168.x.x`），请在 `.env` 中设置 `TRUSTED_PROXIES=<反代 IP 或 CIDR>`（例如 `TRUSTED_PROXIES=127.0.0.1/32,172.17.0.0/16,192.168.0.0/16`），否则所有访客会共享同一个登录限流桶，且 HTTPS 反代下 Cookie 不会带 `Secure`。
 
 ## Docker 控制
 
@@ -102,7 +103,7 @@ NOOK_AUTH_KEY=请换成一串足够长的随机字符
 首屏是第一优先级，做法就四条：
 
 1. **数据内联**：服务列表和监控快照直接写进首屏 HTML，没有请求瀑布，打开即现。
-2. **包小**：前端用 Preact，首屏 JS 约 18KB（gzip）；设置面板、Docker 抽屉按需加载，不进首屏。
+2. **包小**：前端用 Preact，首屏 JS 约 20KB（gzip）；设置面板、Docker 抽屉按需加载，不进首屏。
 3. **缓存足**：带哈希的静态资源一年强缓存，HTML 带 ETag，内容没变返回 304。
 4. **鉴权零开销**：已登录只多一次本地签名校验（微秒级），请求数不变；未登录的验证页只有约 3KB。
 
@@ -110,5 +111,5 @@ NOOK_AUTH_KEY=请换成一串足够长的随机字符
 
 - **主题**：右上角设置切换，8 套（含自定义壁纸：图片放 `config/images/`，设置里填 `/custom-wallpapers/文件名`，或填外部 URL）。
 - **搜索**：页面任意位置直接打字（或按 `/`）聚焦搜索，同时搜服务、书签、容器；`@g`/`@b`/`@ddg`/`@bd`/`@gh` 切搜索引擎。
-- **Komari 节点探针**：只在 `.env` 配置 `KOMARI_URL` + `KOMARI_API_KEY`，重启容器生效；设置界面不再提供填写。旧版存在 `config/data/` 的 key 和缓存文件已不再读取，请把 key 挪到 `.env`（文件可自行删除）。节点卡片用分组 `layout: "vps"` + 条目 `komari_key`。
+- **Komari 节点探针**：只在 `.env` 配置 `KOMARI_URL` + `KOMARI_API_KEY`，重启容器生效；设置界面不再提供填写。若 Komari 使用自签 HTTPS 证书，可在 `.env` 中额外设置 `KOMARI_INSECURE_SKIP_VERIFY=true`（默认 `false`）。旧版存在 `config/data/` 的 key 和缓存文件已不再读取，请把 key 挪到 `.env`（文件可自行删除）。节点卡片用分组 `layout: "vps"` + 条目 `komari_key`。
 - **本地编译**（不用 Docker）：需 Go 1.24+ 与 Node 22+，`make build` 后 `PORT=8080 CONFIG_DIR=./config ./nook`。
