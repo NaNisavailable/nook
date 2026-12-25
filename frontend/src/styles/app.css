@@ -250,8 +250,10 @@ button.pill:active {
 }
 
 :root[data-theme='scenic'] .search-row.is-stuck {
-  background: rgba(235, 245, 252, 0.48);
-  border-bottom-color: rgba(255, 255, 255, 0.45);
+  background: rgba(248, 250, 252, 0.78);
+  border-bottom-color: rgba(15, 32, 52, 0.08);
+  backdrop-filter: blur(var(--surface-blur)) saturate(125%);
+  -webkit-backdrop-filter: blur(var(--surface-blur)) saturate(125%);
 }
 
 :root[data-theme='scenic'][data-scenic-glass='dark'] .search-row.is-stuck {
@@ -1268,30 +1270,30 @@ main {
 
 /* --- 6. 自定义壁纸 (scenic): Customizable Wallpaper + Apple Liquid Glass --- */
 :root[data-theme='scenic'] .search-bar {
-  background: rgba(255, 255, 255, 0.42);
-  border: 1px solid rgba(255, 255, 255, 0.48);
-  box-shadow: 0 4px 20px rgba(14, 42, 64, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.55);
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  background: rgba(255, 255, 255, 0.84);
+  border: 1px solid rgba(15, 32, 52, 0.09);
+  box-shadow: var(--shadow-search);
+  backdrop-filter: blur(var(--surface-blur)) saturate(125%);
+  -webkit-backdrop-filter: blur(var(--surface-blur)) saturate(125%);
 }
 
 :root[data-theme='scenic'] .search-bar:focus-within {
-  background: rgba(255, 255, 255, 0.64);
-  border-color: rgba(255, 255, 255, 0.8);
-  box-shadow: 0 6px 24px rgba(14, 42, 64, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  background: rgba(255, 255, 255, 0.95);
+  border-color: rgba(15, 110, 140, 0.34);
+  box-shadow: 0 0 0 3px rgba(15, 110, 140, 0.12), 0 8px 26px rgba(14, 30, 48, 0.11);
 }
 
 :root[data-theme='scenic'] .engine-btn::after {
-  background: rgba(15, 34, 50, 0.16);
+  background: rgba(12, 25, 38, 0.14);
 }
 
 :root[data-theme='scenic'] .search-clear-btn {
-  background: rgba(15, 34, 50, 0.07);
+  background: rgba(12, 25, 38, 0.07);
 }
 
 :root[data-theme='scenic'] .search-kbd {
-  background: rgba(255, 255, 255, 0.45);
-  border-color: rgba(15, 34, 50, 0.08);
+  background: rgba(12, 25, 38, 0.055);
+  border-color: rgba(12, 25, 38, 0.10);
   color: var(--ink-2);
 }
 
@@ -1323,22 +1325,43 @@ main {
 
 :root[data-theme='scenic'] .glass-surface,
 :root[data-theme='scenic'][data-hide-title='1'][data-hide-desc='1'] .service-group-section:not(.service-group-vps) {
-  backdrop-filter: blur(var(--surface-blur)) saturate(200%) brightness(1.06);
-  -webkit-backdrop-filter: blur(var(--surface-blur)) saturate(200%) brightness(1.06);
+  backdrop-filter: blur(var(--surface-blur)) saturate(125%);
+  -webkit-backdrop-filter: blur(var(--surface-blur)) saturate(125%);
 }
 
-:root[data-theme='scenic'][data-scenic-glass='light'] .section-toggle {
+:root[data-theme='scenic']:not([data-scenic-glass='dark']) ::selection {
+  background: rgba(15, 110, 140, 0.18);
+  color: #111c28;
+}
+
+:root[data-theme='scenic']:not([data-scenic-glass='dark'])[data-hide-title='1'][data-hide-desc='1'] .service-card {
+  background: rgba(255, 255, 255, 0.65);
+  border-color: rgba(15, 32, 52, 0.07);
+}
+
+:root[data-theme='scenic']:not([data-scenic-glass='dark']) .bookmark-pill {
+  background: rgba(255, 255, 255, 0.56);
+  border-color: rgba(15, 32, 52, 0.07);
+  box-shadow: none;
+}
+
+:root[data-theme='scenic']:not([data-scenic-glass='dark']) .section-toggle {
   color: var(--ink-1);
   text-shadow: 0 1px 10px rgba(255, 255, 255, 0.72);
 }
 
-:root[data-theme='scenic'][data-scenic-glass='light'] .section-count {
+:root[data-theme='scenic']:not([data-scenic-glass='dark']) .section-count {
   color: var(--ink-2);
 }
 
 @media (hover: hover) and (pointer: fine) {
-  :root[data-theme='scenic'][data-scenic-glass='light'] .section-toggle:hover {
-    background: rgba(255, 255, 255, 0.32);
+  :root[data-theme='scenic']:not([data-scenic-glass='dark']) .bookmark-pill:hover {
+    background: rgba(255, 255, 255, 0.88);
+    border-color: rgba(15, 32, 52, 0.14);
+  }
+
+  :root[data-theme='scenic']:not([data-scenic-glass='dark']) .section-toggle:hover {
+    background: rgba(255, 255, 255, 0.45);
   }
 }
 
@@ -1469,9 +1492,9 @@ main {
 :root[data-theme='brutal'] img[src$='/x.svg'],
 :root[data-theme='brutal'] img[src$='/meta.svg'],
 :root[data-theme='brutal'] img[src$='/github.svg'],
-:root[data-theme='scenic'][data-scenic-glass='light'] img[src$='/x.svg'],
-:root[data-theme='scenic'][data-scenic-glass='light'] img[src$='/meta.svg'],
-:root[data-theme='scenic'][data-scenic-glass='light'] img[src$='/github.svg'] {
+:root[data-theme='scenic']:not([data-scenic-glass='dark']) img[src$='/x.svg'],
+:root[data-theme='scenic']:not([data-scenic-glass='dark']) img[src$='/meta.svg'],
+:root[data-theme='scenic']:not([data-scenic-glass='dark']) img[src$='/github.svg'] {
   filter: invert(0.88);
 }
 
@@ -2508,8 +2531,8 @@ main {
   }
 
   :root[data-theme='scenic'] .category-nav-pill {
-    backdrop-filter: blur(16px) saturate(180%);
-    -webkit-backdrop-filter: blur(16px) saturate(180%);
+    backdrop-filter: blur(var(--surface-blur)) saturate(125%);
+    -webkit-backdrop-filter: blur(var(--surface-blur)) saturate(125%);
   }
 
   .category-nav {
@@ -2873,6 +2896,42 @@ main {
   .service-card::after {
     transition-property: opacity, background-color, border-color, color !important;
     transition-duration: 150ms !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-theme='scenic'] {
+    --surface: rgba(255, 255, 255, 0.92);
+    --surface-hover: rgba(255, 255, 255, 0.98);
+    --surface-subtle: rgba(255, 255, 255, 0.88);
+    --surface-elevated: #ffffff;
+    --surface-blur: 0px;
+  }
+
+  :root[data-theme='scenic'][data-scenic-glass='dark'] {
+    --surface: rgba(16, 30, 44, 0.92);
+    --surface-hover: rgba(24, 42, 60, 0.96);
+    --surface-elevated: rgba(14, 26, 38, 0.98);
+    --surface-blur: 0px;
+  }
+
+  :root[data-theme='scenic'] .glass-surface,
+  :root[data-theme='scenic'] .search-bar,
+  :root[data-theme='scenic'] .search-row.is-stuck,
+  :root[data-theme='scenic'] .category-nav-pill,
+  :root[data-theme='scenic'][data-hide-title='1'][data-hide-desc='1'] .service-group-section:not(.service-group-vps) {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  :root[data-theme='scenic']:not([data-scenic-glass='dark']) .search-bar,
+  :root[data-theme='scenic']:not([data-scenic-glass='dark']) .search-row.is-stuck {
+    background: rgba(255, 255, 255, 0.94);
+  }
+
+  :root[data-theme='scenic'][data-scenic-glass='dark'] .search-bar,
+  :root[data-theme='scenic'][data-scenic-glass='dark'] .search-row.is-stuck {
+    background: rgba(16, 30, 44, 0.94);
   }
 }
 

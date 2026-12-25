@@ -215,33 +215,33 @@
   --bg-wallpaper: var(--custom-wallpaper, url('/wallpapers/auckland-sunny.webp'));
   --bg-scrim: linear-gradient(
     180deg,
-    rgba(16, 48, 76, 0.14) 0%,
-    rgba(255, 255, 255, 0.04) 50%,
-    rgba(16, 42, 62, 0.14) 100%
+    rgba(16, 36, 56, 0.10) 0%,
+    rgba(255, 255, 255, 0.02) 45%,
+    rgba(16, 36, 56, 0.14) 100%
   );
 
-  --surface: rgba(255, 255, 255, 0.20);
-  --surface-hover: rgba(255, 255, 255, 0.34);
-  --surface-subtle: rgba(255, 255, 255, 0.22);
-  --surface-elevated: rgba(255, 255, 255, 0.84);
-  --surface-blur: 24px;
+  --surface: rgba(250, 252, 254, 0.74);
+  --surface-hover: rgba(255, 255, 255, 0.88);
+  --surface-subtle: rgba(15, 32, 52, 0.055);
+  --surface-elevated: rgba(252, 253, 255, 0.94);
+  --surface-blur: 18px;
 
-  --border: rgba(255, 255, 255, 0.20);
-  --border-hover: rgba(255, 255, 255, 0.38);
+  --border: rgba(15, 32, 52, 0.08);
+  --border-hover: rgba(15, 32, 52, 0.16);
 
-  --ink-1: #0f2232;
-  --ink-2: #243e54;
-  --ink-3: #466075;
+  --ink-1: #111c28;
+  --ink-2: #384c60;
+  --ink-3: #53677b;
 
-  --accent: #1d7a96;
-  --accent-soft: rgba(29, 122, 150, 0.18);
+  --accent: #0f6e8c;
+  --accent-soft: rgba(15, 110, 140, 0.12);
   --accent-ink: #ffffff;
 
-  --shadow-card: 0 8px 26px rgba(14, 42, 64, 0.10);
-  --shadow-search: 0 8px 26px rgba(14, 42, 64, 0.12);
-  --shadow-popover: 0 18px 42px rgba(14, 38, 58, 0.22);
-  --icon-bg: rgba(255, 255, 255, 0.28);
-  --track-bg: rgba(15, 34, 50, 0.16);
+  --shadow-card: 0 2px 12px rgba(14, 30, 48, 0.07), 0 1px 2px rgba(14, 30, 48, 0.04);
+  --shadow-search: 0 6px 22px rgba(14, 30, 48, 0.09), 0 1px 3px rgba(14, 30, 48, 0.05);
+  --shadow-popover: 0 18px 42px rgba(14, 30, 48, 0.16), 0 2px 6px rgba(14, 30, 48, 0.06);
+  --icon-bg: rgba(15, 32, 52, 0.045);
+  --track-bg: rgba(15, 32, 52, 0.10);
   --radius-card: 18px;
   --radius-icon: 12px;
   --backdrop-scrim: rgba(16, 42, 62, 0.26);

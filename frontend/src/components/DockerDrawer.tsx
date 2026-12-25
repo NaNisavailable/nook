@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Container, RotateCw, Square, X } from 'lucide-react';
 import type { DockerSnapshot } from '../types';
+import { formatDockerState, formatDockerStatus } from '../lib/dockerFormat';
 
 interface DockerDrawerProps {
   open: boolean;
@@ -123,7 +124,7 @@ export function DockerDrawer({
       if (tab === 'running' && c.state !== 'running') return false;
       if (tab === 'stopped' && c.state === 'running') return false;
       if (!q) return true;
-      return `${c.name} ${c.image} ${c.status}`.toLowerCase().includes(q);
+      return `${c.name} ${c.image} ${c.status} ${formatDockerState(c.state)} ${formatDockerStatus(c.status)}`.toLowerCase().includes(q);
     });
   }, [docker?.containers, search, tab]);
 
@@ -216,11 +217,11 @@ export function DockerDrawer({
                       <span className={`status-dot${running ? '' : ' err'}`} />
                       <span>{c.name}</span>
                     </span>
-                    <span className="result-badge">{c.state}</span>
+                    <span className="result-badge">{formatDockerState(c.state)}</span>
                   </div>
                   <div className="container-image">{c.image}</div>
                   <div className="container-stats">
-                    <span>{c.status}</span>
+                    <span>{formatDockerStatus(c.status)}</span>
                     {running && docker.stats_fresh && (
                       <span>
                         CPU {Number.isFinite(c.cpu_pct) ? `${c.cpu_pct.toFixed(1)}%` : '--%'} · {formatMem(c.mem_mb)}

@@ -8,6 +8,7 @@ import type {
   ServiceItem,
 } from '../types';
 import { formatShortHost, resolveServiceUrl } from '../lib/network';
+import { formatDockerStatus } from '../lib/dockerFormat';
 
 interface ServiceGridProps {
   groups: ServiceGroup[];
@@ -250,8 +251,8 @@ export const ServiceGrid = memo(function ServiceGrid({
                                 isRunning
                                   ? dockerStatsFresh
                                     ? `${container.name}: CPU ${Number.isFinite(container.cpu_pct) ? container.cpu_pct.toFixed(1) : '--'}% · ${Math.round(container.mem_mb)}MB`
-                                    : `${container.name}: ${container.status}`
-                                  : `${container.name}: ${container.status}`
+                                    : `${container.name}: ${formatDockerStatus(container.status)}`
+                                  : `${container.name}: ${formatDockerStatus(container.status)}`
                               }
                             />
                           ) : null}

@@ -51,6 +51,9 @@
             }
           }
           if (document.documentElement.getAttribute('data-theme') === 'scenic') {
+            if (!document.documentElement.getAttribute('data-scenic-glass')) {
+              document.documentElement.setAttribute('data-scenic-glass', 'light');
+            }
             var wp = '/wallpapers/auckland-sunny.webp';
             if (rawPrefs) {
               try {
