@@ -26,8 +26,8 @@ type gzipResponseWriter struct {
 
 func (g *gzipResponseWriter) WriteHeader(code int) {
 	g.status = code
-	if code == http.StatusNotModified || code == http.StatusNoContent {
-		// Bodyless responses must not carry a gzip body.
+	if code == http.StatusNotModified || code == http.StatusNoContent || code == http.StatusPartialContent {
+		// Bodyless and partial responses must not carry a gzip body.
 		g.wrote = true
 		g.ResponseWriter.WriteHeader(code)
 	}
@@ -36,8 +36,8 @@ func (g *gzipResponseWriter) WriteHeader(code int) {
 func (g *gzipResponseWriter) Write(b []byte) (int, error) {
 	if !g.wrote {
 		g.wrote = true
-		if g.Header().Get("Content-Encoding") != "" {
-			// Handler already encoded the body (e.g. cached index gzip).
+		if g.Header().Get("Content-Encoding") != "" || g.status == http.StatusPartialContent {
+			// Handler already encoded the body or sent a partial range.
 			if g.status != 0 {
 				g.ResponseWriter.WriteHeader(g.status)
 			}
@@ -58,7 +58,7 @@ func (g *gzipResponseWriter) Write(b []byte) (int, error) {
 
 func shouldSkipGzip(urlPath string) bool {
 	switch strings.ToLower(path.Ext(urlPath)) {
-	case ".webp", ".png", ".jpg", ".jpeg", ".gif", ".ico", ".woff2", ".woff", ".zip", ".gz":
+	case ".webp", ".png", ".jpg", ".jpeg", ".gif", ".ico", ".avif", ".mp4", ".webm", ".mp3", ".pdf", ".woff2", ".woff", ".zip", ".gz":
 		return true
 	default:
 		return false
@@ -68,6 +68,7 @@ func shouldSkipGzip(urlPath string) bool {
 func gzipMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodHead ||
+			r.Header.Get("Range") != "" ||
 			!strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") ||
 			shouldSkipGzip(r.URL.Path) {
 			next.ServeHTTP(w, r)
@@ -78,6 +79,9 @@ func gzipMiddleware(next http.Handler) http.Handler {
 		gz.Reset(w)
 		grw := &gzipResponseWriter{gz: gz, ResponseWriter: w}
 		defer func() {
+			if !grw.wrote && grw.status != 0 {
+				grw.ResponseWriter.WriteHeader(grw.status)
+			}
 			if grw.gzipped {
 				_ = gz.Close()
 			}

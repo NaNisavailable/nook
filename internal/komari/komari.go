@@ -45,11 +45,33 @@ type Snapshot struct {
 }
 
 type Poller struct {
-	cfgGetter func() config.KomariConfig
-	envURL    string
-	envAPIKey string
-	mu        sync.RWMutex
-	snapshot  Snapshot
+	cfgGetter      func() config.KomariConfig
+	envURL         string
+	envAPIKey      string
+	clientMu       sync.Mutex
+	httpClient     *http.Client
+	httpTransport  *http.Transport
+	clientInsecure bool
+	mu             sync.RWMutex
+	snapshot       Snapshot
+}
+
+func (p *Poller) getClient(insecure bool) *http.Client {
+	p.clientMu.Lock()
+	defer p.clientMu.Unlock()
+	if p.httpClient != nil && p.clientInsecure == insecure {
+		return p.httpClient
+	}
+	if p.httpTransport != nil {
+		p.httpTransport.CloseIdleConnections()
+	}
+	tr := &http.Transport{
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: insecure}, //nolint:gosec
+	}
+	p.httpTransport = tr
+	p.httpClient = &http.Client{Transport: tr, Timeout: 10 * time.Second}
+	p.clientInsecure = insecure
+	return p.httpClient
 }
 
 var nonAlnumRe = regexp.MustCompile(`[^a-z0-9]+`)
@@ -150,10 +172,7 @@ type rawStatus struct {
 }
 
 func (p *Poller) fetchRPC(ctx context.Context, cfg effectiveConfig) (Snapshot, error) {
-	tr := &http.Transport{
-		TLSClientConfig: &tls.Config{InsecureSkipVerify: cfg.InsecureSkipVerify}, //nolint:gosec
-	}
-	client := &http.Client{Transport: tr, Timeout: 10 * time.Second}
+	client := p.getClient(cfg.InsecureSkipVerify)
 	endpoint := strings.TrimRight(cfg.URL, "/") + "/api/rpc2"
 
 	call := func(method string) (json.RawMessage, error) {
@@ -187,13 +206,28 @@ func (p *Poller) fetchRPC(ctx context.Context, cfg effectiveConfig) (Snapshot, e
 		return rr.Result, nil
 	}
 
-	nodesRaw, err := call("common:getNodes")
-	if err != nil {
-		return Snapshot{}, err
+	var (
+		nodesRaw  json.RawMessage
+		statusRaw json.RawMessage
+		nodesErr  error
+		statusErr error
+		wg        sync.WaitGroup
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		nodesRaw, nodesErr = call("common:getNodes")
+	}()
+	go func() {
+		defer wg.Done()
+		statusRaw, statusErr = call("common:getNodesLatestStatus")
+	}()
+	wg.Wait()
+	if nodesErr != nil {
+		return Snapshot{}, nodesErr
 	}
-	statusRaw, err := call("common:getNodesLatestStatus")
-	if err != nil {
-		return Snapshot{}, err
+	if statusErr != nil {
+		return Snapshot{}, statusErr
 	}
 
 	nodes := decodeNodes(nodesRaw)

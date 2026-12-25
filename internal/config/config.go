@@ -140,7 +140,7 @@ func defaultAppConfig() AppConfig {
 			PollIntervalSeconds: 5,
 		},
 		Komari: KomariConfig{
-			InsecureSkipVerify:  true,
+			InsecureSkipVerify:  false,
 			PollIntervalSeconds: 300,
 		},
 	}
@@ -151,8 +151,7 @@ func readYAML(path string, dst any) error {
 	if err != nil {
 		return err
 	}
-	expanded := os.ExpandEnv(string(raw))
-	if err := yaml.Unmarshal([]byte(expanded), dst); err != nil {
+	if err := yaml.Unmarshal(raw, dst); err != nil {
 		return fmt.Errorf("parse %s: %w", path, err)
 	}
 	return nil
@@ -219,6 +218,11 @@ func (s *Store) Watch() error {
 	go func() {
 		defer watcher.Close()
 		var timer *time.Timer
+		defer func() {
+			if timer != nil {
+				timer.Stop()
+			}
+		}()
 		trigger := func() {
 			if timer != nil {
 				timer.Stop()

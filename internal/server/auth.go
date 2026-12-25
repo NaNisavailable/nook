@@ -8,13 +8,65 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
-const authCookieName = "nook_auth"
+const (
+	authCookieName    = "nook_auth"
+	maxLoginAttempts  = 4096
+)
+
+func parseTrustedProxies() []*net.IPNet {
+	raw := strings.TrimSpace(os.Getenv("TRUSTED_PROXIES"))
+	var cidrs []string
+	if raw == "" {
+		cidrs = []string{"127.0.0.0/8", "::1/128"}
+	} else {
+		for _, part := range strings.Split(raw, ",") {
+			p := strings.TrimSpace(part)
+			if p == "" {
+				continue
+			}
+			if !strings.Contains(p, "/") {
+				if ip := net.ParseIP(p); ip != nil {
+					if ip.To4() != nil {
+						p += "/32"
+					} else {
+						p += "/128"
+					}
+				}
+			}
+			cidrs = append(cidrs, p)
+		}
+	}
+	var out []*net.IPNet
+	for _, c := range cidrs {
+		if _, n, err := net.ParseCIDR(c); err == nil {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func (s *Server) isTrustedProxy(remoteAddr string) bool {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		host = remoteAddr
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	if ip == nil {
+		return false
+	}
+	for _, n := range s.trustedProxies {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
 
 // authEnabled reports whether NOOK_AUTH_KEY is configured. When it is not,
 // Nook keeps its original no-auth behaviour.
@@ -76,62 +128,63 @@ type loginAttempt struct {
 	windowEnd time.Time
 }
 
-var (
-	loginMu       sync.Mutex
-	loginAttempts = map[string]*loginAttempt{}
-)
-
 // loginRateLimited allows 5 failures per IP per 10 minutes.
-func loginRateLimited(ip string) bool {
-	loginMu.Lock()
-	defer loginMu.Unlock()
-	a := loginAttempts[ip]
+func (s *Server) loginRateLimited(ip string) bool {
+	s.loginMu.Lock()
+	defer s.loginMu.Unlock()
+	a := s.loginAttempts[ip]
 	if a == nil || time.Now().After(a.windowEnd) {
 		return false
 	}
 	return a.failures >= 5
 }
 
-func loginFailed(ip string) {
-	loginMu.Lock()
-	defer loginMu.Unlock()
+func (s *Server) loginFailed(ip string) {
+	s.loginMu.Lock()
+	defer s.loginMu.Unlock()
 	now := time.Now()
-	// Opportunistic cleanup so the map cannot grow unbounded.
-	for k, a := range loginAttempts {
-		if now.After(a.windowEnd) {
-			delete(loginAttempts, k)
+	if len(s.loginAttempts) >= maxLoginAttempts {
+		for k, a := range s.loginAttempts {
+			if now.After(a.windowEnd) {
+				delete(s.loginAttempts, k)
+			}
+		}
+		// If still full, evict one arbitrary entry to cap memory.
+		if len(s.loginAttempts) >= maxLoginAttempts {
+			for k := range s.loginAttempts {
+				delete(s.loginAttempts, k)
+				break
+			}
 		}
 	}
-	a := loginAttempts[ip]
+	a := s.loginAttempts[ip]
 	if a == nil || now.After(a.windowEnd) {
 		a = &loginAttempt{windowEnd: now.Add(10 * time.Minute)}
-		loginAttempts[ip] = a
+		s.loginAttempts[ip] = a
 	}
 	a.failures++
 }
 
-func loginSucceeded(ip string) {
-	loginMu.Lock()
-	defer loginMu.Unlock()
-	delete(loginAttempts, ip)
+func (s *Server) loginSucceeded(ip string) {
+	s.loginMu.Lock()
+	defer s.loginMu.Unlock()
+	delete(s.loginAttempts, ip)
 }
 
-func clientIP(r *http.Request) string {
+func (s *Server) clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
-	// Behind a reverse proxy (e.g. Lucky) every request shares the proxy
-	// IP; trust forwarded headers only when the peer is loopback/private.
-	if ip := net.ParseIP(host); ip != nil && (ip.IsLoopback() || ip.IsPrivate()) {
+	// Trust forwarded headers only when the peer matches TRUSTED_PROXIES
+	// (defaults to loopback only).
+	if s.isTrustedProxy(r.RemoteAddr) {
 		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); net.ParseIP(xri) != nil {
 			return xri
 		}
 		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
 			parts := strings.Split(xff, ",")
 			var fallback string
-			// Walk right-to-left so a spoofed leftmost XFF value cannot
-			// bypass rate limiting, while skipping internal proxy hops.
 			for i := len(parts) - 1; i >= 0; i-- {
 				cand := strings.TrimSpace(parts[i])
 				pip := net.ParseIP(cand)
@@ -153,14 +206,21 @@ func clientIP(r *http.Request) string {
 	return host
 }
 
+func (s *Server) isSecureRequest(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+	return s.isTrustedProxy(r.RemoteAddr) && strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+}
+
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !s.authEnabled() {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 		return
 	}
-	ip := clientIP(r)
-	if loginRateLimited(ip) {
+	ip := s.clientIP(r)
+	if s.loginRateLimited(ip) {
 		writeJSON(w, http.StatusTooManyRequests, map[string]any{
 			"ok":    false,
 			"error": "尝试次数过多，请稍后再试",
@@ -180,15 +240,20 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	got := sha256.Sum256([]byte(req.Key))
 	want := sha256.Sum256([]byte(s.authKey))
 	if subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
-		loginFailed(ip)
-		time.Sleep(300 * time.Millisecond)
+		s.loginFailed(ip)
+		t := time.NewTimer(300 * time.Millisecond)
+		select {
+		case <-t.C:
+		case <-r.Context().Done():
+			t.Stop()
+		}
 		writeJSON(w, http.StatusUnauthorized, map[string]any{
 			"ok":    false,
 			"error": "Key 不正确",
 		})
 		return
 	}
-	loginSucceeded(ip)
+	s.loginSucceeded(ip)
 
 	var maxAge int
 	switch req.Days {
@@ -207,7 +272,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		MaxAge:   maxAge,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
+		Secure:   s.isSecureRequest(r),
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
@@ -221,7 +286,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		MaxAge:   -1,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
+		Secure:   s.isSecureRequest(r),
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
@@ -273,7 +338,7 @@ button:disabled{opacity:.55;cursor:default}
 var f=document.getElementById('f'),err=document.getElementById('err'),btn=document.getElementById('btn');
 f.addEventListener('submit',function(e){
 e.preventDefault();btn.disabled=true;err.style.display='none';
-fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:document.getElementById('key').value,days:Number(document.getElementById('days').value)})})
+fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'nook'},body:JSON.stringify({key:document.getElementById('key').value,days:Number(document.getElementById('days').value)})})
 .then(function(r){return r.json().then(function(d){return{ok:r.ok,d:d}})})
 .then(function(x){if(x.ok&&x.d.ok){location.reload()}else{throw new Error(x.d.error||'验证失败')}})
 .catch(function(e){err.textContent=e.message;err.style.display='block';btn.disabled=false});

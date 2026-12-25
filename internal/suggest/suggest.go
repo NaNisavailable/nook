@@ -7,19 +7,87 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
-var client = &http.Client{Timeout: 1500 * time.Millisecond}
+const (
+	maxQueryLen = 256
+	cacheTTL    = 60 * time.Second
+	cacheMaxLen = 128
+)
+
+var client = &http.Client{
+	Timeout: 1500 * time.Millisecond,
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
+}
+
+type cacheEntry struct {
+	items   []string
+	expires time.Time
+}
+
+var (
+	cacheMu sync.Mutex
+	cache   = map[string]cacheEntry{}
+)
+
+func getCached(key string) ([]string, bool) {
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	ent, ok := cache[key]
+	if !ok || time.Now().After(ent.expires) {
+		if ok {
+			delete(cache, key)
+		}
+		return nil, false
+	}
+	out := make([]string, len(ent.items))
+	copy(out, ent.items)
+	return out, true
+}
+
+func setCached(key string, items []string) {
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	now := time.Now()
+	if len(cache) >= cacheMaxLen {
+		for k, v := range cache {
+			if now.After(v.expires) {
+				delete(cache, k)
+			}
+		}
+		if len(cache) >= cacheMaxLen {
+			for k := range cache {
+				delete(cache, k)
+				break
+			}
+		}
+	}
+	cp := make([]string, len(items))
+	copy(cp, items)
+	cache[key] = cacheEntry{items: cp, expires: now.Add(cacheTTL)}
+}
 
 func Fetch(ctx context.Context, query, provider string) []string {
 	q := strings.TrimSpace(query)
 	if q == "" {
 		return []string{}
 	}
+	if len(q) > maxQueryLen {
+		q = q[:maxQueryLen]
+	}
+
+	prov := strings.ToLower(provider)
+	cacheKey := prov + "\x00" + strings.ToLower(q)
+	if hit, ok := getCached(cacheKey); ok {
+		return hit
+	}
 
 	var endpoint string
-	switch strings.ToLower(provider) {
+	switch prov {
 	case "bing":
 		endpoint = "https://api.bing.com/osjson.aspx?query=" + url.QueryEscape(q)
 	case "duckduckgo", "ddg":
@@ -62,5 +130,6 @@ func Fetch(ctx context.Context, query, provider string) []string {
 	if len(out) > 6 {
 		out = out[:6]
 	}
+	setCached(cacheKey, out)
 	return out
 }

@@ -97,10 +97,19 @@ func main() {
 		log.Fatalf("embedded frontend error: %v", err)
 	}
 
+	authKey := os.Getenv("NOOK_AUTH_KEY")
+	if snap.Config.Docker.Enabled && authKey == "" {
+		log.Printf("warning: Docker monitoring is enabled without NOOK_AUTH_KEY; anyone with HTTP access can view and control containers")
+	}
+
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           server.New(store, hostPoller, dockerPoller, komariPoller, staticFS, os.Getenv("NOOK_AUTH_KEY")).Handler(),
+		Handler:           server.New(store, hostPoller, dockerPoller, komariPoller, staticFS, authKey).Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      45 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    64 << 10,
 	}
 
 	errCh := make(chan error, 1)
@@ -122,6 +131,8 @@ func main() {
 		cancel()
 		shutCtx, shutCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer shutCancel()
-		_ = srv.Shutdown(shutCtx)
+		if err := srv.Shutdown(shutCtx); err != nil {
+			log.Printf("warning: server shutdown error: %v", err)
+		}
 	}
 }

@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"os"
 	"sync"
 	"time"
 
@@ -36,6 +37,11 @@ func NewPoller(diskPath string, interval time.Duration) *Poller {
 	if interval <= 0 {
 		interval = 3 * time.Second
 	}
+	if os.Getenv("HOST_PROC") == "" {
+		if _, err := os.Stat("/host/proc/stat"); err == nil {
+			_ = os.Setenv("HOST_PROC", "/host/proc")
+		}
+	}
 	return &Poller{
 		diskPath: diskPath,
 		interval: interval,
@@ -43,14 +49,14 @@ func NewPoller(diskPath string, interval time.Duration) *Poller {
 }
 
 func (p *Poller) Start(ctx context.Context) {
-	p.collect()
 	go func() {
+		p.collect(ctx)
 		ticker := time.NewTicker(p.interval)
 		defer ticker.Stop()
 		for {
 			select {
 			case <-ticker.C:
-				p.collect()
+				p.collect(ctx)
 			case <-ctx.Done():
 				return
 			}
@@ -58,21 +64,24 @@ func (p *Poller) Start(ctx context.Context) {
 	}()
 }
 
-func (p *Poller) collect() {
+func (p *Poller) collect(ctx context.Context) {
+	tickCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+
 	var st Stats
 	okAny := false
 
-	if cpuPcts, err := cpu.Percent(0, false); err == nil && len(cpuPcts) > 0 {
+	if cpuPcts, err := cpu.PercentWithContext(tickCtx, 0, false); err == nil && len(cpuPcts) > 0 {
 		st.CPUPct = round1(cpuPcts[0])
 		okAny = true
 	}
-	if vm, err := mem.VirtualMemory(); err == nil && vm != nil {
+	if vm, err := mem.VirtualMemoryWithContext(tickCtx); err == nil && vm != nil {
 		st.MemPct = round1(vm.UsedPercent)
 		st.MemUsedGB = round1(float64(vm.Used) / (1024 * 1024 * 1024))
 		st.MemTotalGB = round1(float64(vm.Total) / (1024 * 1024 * 1024))
 		okAny = true
 	}
-	if du, err := disk.Usage(p.diskPath); err == nil && du != nil {
+	if du, err := disk.UsageWithContext(tickCtx, p.diskPath); err == nil && du != nil {
 		st.DiskPct = round1(du.UsedPercent)
 		st.DiskUsedGB = round1(float64(du.Used) / (1024 * 1024 * 1024))
 		st.DiskTotalGB = round1(float64(du.Total) / (1024 * 1024 * 1024))

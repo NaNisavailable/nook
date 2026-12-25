@@ -46,7 +46,11 @@ func TestAuthenticated(t *testing.T) {
 }
 
 func TestLoginSetsCookie(t *testing.T) {
-	s := &Server{authKey: "secret-key"}
+	s := &Server{
+		authKey:        "secret-key",
+		loginAttempts:  map[string]*loginAttempt{},
+		trustedProxies: parseTrustedProxies(),
+	}
 	body := strings.NewReader(`{"key":"secret-key","days":7}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", body)
 	req.RemoteAddr = "192.168.1.10:1234"
@@ -65,7 +69,11 @@ func TestLoginSetsCookie(t *testing.T) {
 }
 
 func TestLoginRejectsWrongKey(t *testing.T) {
-	s := &Server{authKey: "secret-key"}
+	s := &Server{
+		authKey:        "secret-key",
+		loginAttempts:  map[string]*loginAttempt{},
+		trustedProxies: parseTrustedProxies(),
+	}
 	body := strings.NewReader(`{"key":"wrong","days":7}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", body)
 	req.RemoteAddr = "192.168.1.11:1234"
@@ -80,17 +88,30 @@ func TestLoginRejectsWrongKey(t *testing.T) {
 }
 
 func TestClientIPForwarded(t *testing.T) {
+	// Default (loopback only): untrusted LAN peer cannot spoof X-Real-IP / X-Forwarded-For.
+	defaultSrv := &Server{trustedProxies: parseTrustedProxies()}
+	reqUntrusted := httptest.NewRequest("POST", "/api/auth/login", nil)
+	reqUntrusted.RemoteAddr = "192.168.1.50:1234"
+	reqUntrusted.Header.Set("X-Real-IP", "1.2.3.4")
+	if got := defaultSrv.clientIP(reqUntrusted); got != "192.168.1.50" {
+		t.Errorf("untrusted LAN clientIP = %q, want 192.168.1.50", got)
+	}
+
+	// Explicit TRUSTED_PROXIES: trust forwarded headers from that CIDR.
+	t.Setenv("TRUSTED_PROXIES", "172.17.0.0/16")
+	s := &Server{trustedProxies: parseTrustedProxies()}
+
 	// Walk right-to-left: ignore spoofed leftmost IP and skip private proxy hop.
 	req := httptest.NewRequest("POST", "/api/auth/login", nil)
 	req.RemoteAddr = "172.17.0.1:1234"
 	req.Header.Set("X-Forwarded-For", "1.1.1.1, 203.0.113.9, 172.17.0.1")
-	if got := clientIP(req); got != "203.0.113.9" {
+	if got := s.clientIP(req); got != "203.0.113.9" {
 		t.Errorf("proxied XFF clientIP = %q, want 203.0.113.9", got)
 	}
 
 	// X-Real-IP takes precedence over X-Forwarded-For.
 	req.Header.Set("X-Real-IP", "198.51.100.7")
-	if got := clientIP(req); got != "198.51.100.7" {
+	if got := s.clientIP(req); got != "198.51.100.7" {
 		t.Errorf("proxied X-Real-IP clientIP = %q, want 198.51.100.7", got)
 	}
 
@@ -98,13 +119,13 @@ func TestClientIPForwarded(t *testing.T) {
 	reqAllPriv := httptest.NewRequest("POST", "/api/auth/login", nil)
 	reqAllPriv.RemoteAddr = "172.17.0.1:1234"
 	reqAllPriv.Header.Set("X-Forwarded-For", "192.168.1.50, 10.0.0.2")
-	if got := clientIP(reqAllPriv); got != "10.0.0.2" {
+	if got := s.clientIP(reqAllPriv); got != "10.0.0.2" {
 		t.Errorf("all-private XFF clientIP = %q, want 10.0.0.2", got)
 	}
 
 	// Direct public peer: ignore spoofed forwarded headers.
 	req.RemoteAddr = "203.0.113.10:1234"
-	if got := clientIP(req); got != "203.0.113.10" {
+	if got := s.clientIP(req); got != "203.0.113.10" {
 		t.Errorf("direct clientIP = %q, want 203.0.113.10", got)
 	}
 }

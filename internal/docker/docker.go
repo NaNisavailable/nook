@@ -3,17 +3,23 @@ package docker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+)
+
+var (
+	ErrInvalidInput = errors.New("invalid docker action request")
+	ErrForbidden    = errors.New("forbidden docker action")
 )
 
 type Container struct {
@@ -36,14 +42,24 @@ type Snapshot struct {
 	UpdatedAt  string      `json:"updated_at"`
 }
 
+type cpuSample struct {
+	total  uint64
+	system uint64
+}
+
 type Poller struct {
-	enabled    bool
-	socketPath string
-	interval   time.Duration
-	client     *http.Client
-	collectMu  sync.Mutex
-	mu         sync.RWMutex
-	snapshot   Snapshot
+	enabled         bool
+	socketPath      string
+	interval        time.Duration
+	client          *http.Client
+	collectMu       sync.Mutex
+	mu              sync.RWMutex
+	snapshot        Snapshot
+	lastActive      atomic.Int64
+	lastStatsActive atomic.Int64
+	lastCollectAt   atomic.Int64
+	prevMu          sync.Mutex
+	prevCPU         map[string]cpuSample
 }
 
 func NewPoller(enabled bool, socketPath string, interval time.Duration) *Poller {
@@ -59,16 +75,32 @@ func NewPoller(enabled bool, socketPath string, interval time.Duration) *Poller 
 			return d.DialContext(ctx, "unix", socketPath)
 		},
 	}
-	return &Poller{
+	p := &Poller{
 		enabled:    enabled,
 		socketPath: socketPath,
 		interval:   interval,
 		client: &http.Client{
 			Transport: tr,
-			Timeout:   2 * time.Second,
+			Timeout:   3 * time.Second,
 		},
 		snapshot: Snapshot{Containers: []Container{}},
+		prevCPU:  map[string]cpuSample{},
 	}
+	p.lastActive.Store(time.Now().Unix())
+	return p
+}
+
+// Touch records recent client activity so background polling stays active.
+func (p *Poller) Touch() {
+	p.lastActive.Store(time.Now().Unix())
+}
+
+// TouchStats records recent Docker drawer activity so per-container CPU/RAM
+// stats are fetched on demand instead of continuously when the drawer is closed.
+func (p *Poller) TouchStats() {
+	now := time.Now().Unix()
+	p.lastActive.Store(now)
+	p.lastStatsActive.Store(now)
 }
 
 func (p *Poller) Start(ctx context.Context) {
@@ -76,13 +108,19 @@ func (p *Poller) Start(ctx context.Context) {
 		return
 	}
 	go func() {
-		p.collect(ctx)
+		p.collect(ctx, false)
 		ticker := time.NewTicker(p.interval)
 		defer ticker.Stop()
 		for {
 			select {
 			case <-ticker.C:
-				p.collect(ctx)
+				now := time.Now().Unix()
+				idle := now-p.lastActive.Load() > 30
+				if idle && now-p.lastCollectAt.Load() < 60 {
+					continue
+				}
+				withStats := now-p.lastStatsActive.Load() <= 15
+				p.collect(ctx, withStats)
 			case <-ctx.Done():
 				return
 			}
@@ -122,29 +160,49 @@ type dockerStatsRaw struct {
 	} `json:"memory_stats"`
 }
 
-var containerIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
+func isSelfContainer(c Container) bool {
+	if hn, err := os.Hostname(); err == nil && len(hn) >= 12 {
+		if strings.HasPrefix(c.ID, hn) || strings.HasPrefix(hn, c.ID) {
+			return true
+		}
+	}
+	if _, err := os.Stat("/.dockerenv"); err == nil && strings.EqualFold(c.Name, "nook") {
+		return true
+	}
+	return false
+}
 
 // Action runs a lifecycle action ("stop" or "restart") on a container via
-// the Docker socket API, then refreshes the snapshot.
+// the Docker socket API, then refreshes the container list quickly.
 func (p *Poller) Action(ctx context.Context, id, action string) error {
 	if !p.enabled {
-		return fmt.Errorf("docker monitoring is disabled")
+		return fmt.Errorf("%w: docker monitoring is disabled", ErrForbidden)
 	}
 	if action != "stop" && action != "restart" {
-		return fmt.Errorf("unsupported action %q", action)
+		return fmt.Errorf("%w: unsupported action %q", ErrInvalidInput, action)
 	}
-	if !containerIDPattern.MatchString(id) {
-		return fmt.Errorf("invalid container id")
+
+	// Strictly match against the known container snapshot (prevents name
+	// aliases or short prefixes from bypassing self-protection).
+	snap := p.Get()
+	var target *Container
+	for i := range snap.Containers {
+		if snap.Containers[i].ID == id {
+			c := snap.Containers[i]
+			target = &c
+			break
+		}
 	}
-	// Refuse to stop/restart ourselves: in a container the hostname is
-	// the short container ID by default.
-	if hn, err := os.Hostname(); err == nil && len(hn) >= 12 && strings.HasPrefix(id, hn) {
-		return fmt.Errorf("refusing to %s the Nook container itself", action)
+	if target == nil {
+		return fmt.Errorf("%w: unknown container id", ErrInvalidInput)
 	}
-	// Stop/restart can take up to the grace period; the poll client's 2s
-	// timeout is too short, so use a dedicated client for actions.
+	if isSelfContainer(*target) {
+		return fmt.Errorf("%w: refusing to %s the Nook container itself", ErrForbidden, action)
+	}
+
+	// Stop/restart can take up to the grace period; use a dedicated timeout.
 	client := &http.Client{Transport: p.client.Transport, Timeout: 30 * time.Second}
-	endpoint := "http://docker/containers/" + url.PathEscape(id) + "/" + action + "?t=10"
+	endpoint := "http://docker/containers/" + url.PathEscape(target.ID) + "/" + action + "?t=10"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, nil)
 	if err != nil {
 		return err
@@ -165,15 +223,17 @@ func (p *Poller) Action(ctx context.Context, id, action string) error {
 		}
 		return fmt.Errorf("docker api status %d", resp.StatusCode)
 	}
-	refreshCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	refreshCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	p.collect(refreshCtx)
+	p.collect(refreshCtx, false)
 	return nil
 }
 
-func (p *Poller) collect(ctx context.Context) {
+func (p *Poller) collect(ctx context.Context, withStats bool) {
 	p.collectMu.Lock()
 	defer p.collectMu.Unlock()
+	p.lastCollectAt.Store(time.Now().Unix())
+
 	if _, err := os.Stat(p.socketPath); err != nil {
 		p.setSnapshot(Snapshot{
 			Available:  false,
@@ -221,6 +281,12 @@ func (p *Poller) collect(ctx context.Context) {
 		return
 	}
 
+	prevSnap := p.Get()
+	prevByID := make(map[string]Container, len(prevSnap.Containers))
+	for _, c := range prevSnap.Containers {
+		prevByID[c.ID] = c
+	}
+
 	containers := make([]Container, len(raws))
 	running := 0
 	for i, r := range raws {
@@ -232,7 +298,7 @@ func (p *Poller) collect(ctx context.Context) {
 		if len(shortID) > 12 {
 			shortID = shortID[:12]
 		}
-		containers[i] = Container{
+		c := Container{
 			ID:     shortID,
 			Name:   name,
 			Image:  r.Image,
@@ -241,32 +307,42 @@ func (p *Poller) collect(ctx context.Context) {
 		}
 		if r.State == "running" {
 			running++
+			if !withStats {
+				if prev, ok := prevByID[shortID]; ok && prev.State == "running" {
+					c.CPUPct = prev.CPUPct
+					c.MemMB = prev.MemMB
+					c.MemLimitMB = prev.MemLimitMB
+				}
+			}
 		}
+		containers[i] = c
 	}
 
-	// Fetch live CPU/RAM stats for running containers with bounded concurrency.
-	sem := make(chan struct{}, 6)
-	var wg sync.WaitGroup
-	for i := range containers {
-		if containers[i].State != "running" {
-			continue
-		}
-		wg.Add(1)
-		go func(idx int, id string) {
-			defer wg.Done()
-			select {
-			case sem <- struct{}{}:
-				defer func() { <-sem }()
-			case <-ctx.Done():
-				return
+	if withStats {
+		// Fetch live CPU/RAM stats using one-shot=true (no 1s dockerd stall).
+		sem := make(chan struct{}, 6)
+		var wg sync.WaitGroup
+		for i := range containers {
+			if containers[i].State != "running" {
+				continue
 			}
-			cpuPct, memMB, memLimitMB := p.fetchStats(ctx, id)
-			containers[idx].CPUPct = cpuPct
-			containers[idx].MemMB = memMB
-			containers[idx].MemLimitMB = memLimitMB
-		}(i, raws[i].ID)
+			wg.Add(1)
+			go func(idx int, id string) {
+				defer wg.Done()
+				select {
+				case sem <- struct{}{}:
+					defer func() { <-sem }()
+				case <-ctx.Done():
+					return
+				}
+				cpuPct, memMB, memLimitMB := p.fetchStats(ctx, id)
+				containers[idx].CPUPct = cpuPct
+				containers[idx].MemMB = memMB
+				containers[idx].MemLimitMB = memLimitMB
+			}(i, raws[i].ID)
+		}
+		wg.Wait()
 	}
-	wg.Wait()
 
 	sort.Slice(containers, func(i, j int) bool {
 		if containers[i].State != containers[j].State {
@@ -285,9 +361,9 @@ func (p *Poller) collect(ctx context.Context) {
 }
 
 func (p *Poller) fetchStats(ctx context.Context, id string) (cpuPct, memMB, memLimitMB float64) {
-	reqCtx, cancel := context.WithTimeout(ctx, 1800*time.Millisecond)
+	reqCtx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
 	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, "http://docker/containers/"+id+"/stats?stream=false", nil)
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, "http://docker/containers/"+id+"/stats?stream=false&one-shot=true", nil)
 	if err != nil {
 		return 0, 0, 0
 	}
@@ -305,16 +381,33 @@ func (p *Poller) fetchStats(ctx context.Context, id string) (cpuPct, memMB, memL
 		return 0, 0, 0
 	}
 
-	cpuDelta := float64(st.CPUStats.CPUUsage.TotalUsage - st.PreCPUStats.CPUUsage.TotalUsage)
-	sysDelta := float64(st.CPUStats.SystemCPUUsage - st.PreCPUStats.SystemCPUUsage)
-	numCPU := float64(st.CPUStats.OnlineCPUs)
-	if numCPU == 0 {
-		numCPU = float64(len(st.CPUStats.CPUUsage.PercpuUsage))
+	curr := cpuSample{
+		total:  st.CPUStats.CPUUsage.TotalUsage,
+		system: st.CPUStats.SystemCPUUsage,
 	}
-	if numCPU == 0 {
-		numCPU = 1
+	var prev cpuSample
+	if st.PreCPUStats.CPUUsage.TotalUsage > 0 && st.PreCPUStats.SystemCPUUsage > 0 {
+		prev = cpuSample{
+			total:  st.PreCPUStats.CPUUsage.TotalUsage,
+			system: st.PreCPUStats.SystemCPUUsage,
+		}
+	} else {
+		p.prevMu.Lock()
+		prev = p.prevCPU[id]
+		p.prevCPU[id] = curr
+		p.prevMu.Unlock()
 	}
-	if cpuDelta > 0 && sysDelta > 0 {
+
+	if prev.total > 0 && prev.system > 0 && curr.total > prev.total && curr.system > prev.system {
+		cpuDelta := float64(curr.total - prev.total)
+		sysDelta := float64(curr.system - prev.system)
+		numCPU := float64(st.CPUStats.OnlineCPUs)
+		if numCPU == 0 {
+			numCPU = float64(len(st.CPUStats.CPUUsage.PercpuUsage))
+		}
+		if numCPU == 0 {
+			numCPU = 1
+		}
 		cpuPct = float64(int((cpuDelta/sysDelta)*numCPU*1000+0.5)) / 10
 	}
 
