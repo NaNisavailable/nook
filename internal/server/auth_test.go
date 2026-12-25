@@ -109,10 +109,18 @@ func TestClientIPForwarded(t *testing.T) {
 		t.Errorf("proxied XFF clientIP = %q, want 203.0.113.9", got)
 	}
 
-	// X-Real-IP takes precedence over X-Forwarded-For.
+	// X-Forwarded-For takes precedence over spoofable X-Real-IP.
 	req.Header.Set("X-Real-IP", "198.51.100.7")
-	if got := s.clientIP(req); got != "198.51.100.7" {
-		t.Errorf("proxied X-Real-IP clientIP = %q, want 198.51.100.7", got)
+	if got := s.clientIP(req); got != "203.0.113.9" {
+		t.Errorf("XFF-over-X-Real-IP clientIP = %q, want 203.0.113.9", got)
+	}
+
+	// X-Real-IP is used only when X-Forwarded-For is absent.
+	reqXRI := httptest.NewRequest("POST", "/api/auth/login", nil)
+	reqXRI.RemoteAddr = "172.17.0.1:1234"
+	reqXRI.Header.Set("X-Real-IP", "198.51.100.7")
+	if got := s.clientIP(reqXRI); got != "198.51.100.7" {
+		t.Errorf("X-Real-IP fallback clientIP = %q, want 198.51.100.7", got)
 	}
 
 	// When all XFF entries are private/loopback, fall back to the rightmost valid IP.

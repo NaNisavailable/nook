@@ -51,12 +51,7 @@ func parseTrustedProxies() []*net.IPNet {
 	return out
 }
 
-func (s *Server) isTrustedProxy(remoteAddr string) bool {
-	host, _, err := net.SplitHostPort(remoteAddr)
-	if err != nil {
-		host = remoteAddr
-	}
-	ip := net.ParseIP(strings.Trim(host, "[]"))
+func (s *Server) isTrustedIP(ip net.IP) bool {
 	if ip == nil {
 		return false
 	}
@@ -66,6 +61,14 @@ func (s *Server) isTrustedProxy(remoteAddr string) bool {
 		}
 	}
 	return false
+}
+
+func (s *Server) isTrustedProxy(remoteAddr string) bool {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		host = remoteAddr
+	}
+	return s.isTrustedIP(net.ParseIP(strings.Trim(host, "[]")))
 }
 
 // authEnabled reports whether NOOK_AUTH_KEY is configured. When it is not,
@@ -177,11 +180,10 @@ func (s *Server) clientIP(r *http.Request) string {
 		host = r.RemoteAddr
 	}
 	// Trust forwarded headers only when the peer matches TRUSTED_PROXIES
-	// (defaults to loopback only).
+	// (defaults to loopback only). Walk X-Forwarded-For right-to-left and stop
+	// at the first IP outside trustedProxies so spoofed headers cannot bypass
+	// login rate limiting.
 	if s.isTrustedProxy(r.RemoteAddr) {
-		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); net.ParseIP(xri) != nil {
-			return xri
-		}
 		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
 			parts := strings.Split(xff, ",")
 			var fallback string
@@ -194,13 +196,16 @@ func (s *Server) clientIP(r *http.Request) string {
 				if fallback == "" {
 					fallback = cand
 				}
-				if !pip.IsLoopback() && !pip.IsPrivate() {
+				if !s.isTrustedIP(pip) {
 					return cand
 				}
 			}
 			if fallback != "" {
 				return fallback
 			}
+		}
+		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); net.ParseIP(xri) != nil {
+			return xri
 		}
 	}
 	return host

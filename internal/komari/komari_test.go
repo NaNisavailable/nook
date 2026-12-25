@@ -1,6 +1,11 @@
 package komari
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"nook/internal/config"
@@ -42,5 +47,40 @@ func TestNoEnvDisabled(t *testing.T) {
 	})
 	if eff := p.EffectiveConfig(); eff.Enabled || eff.URL != "" || eff.APIKey != "" {
 		t.Fatalf("without env komari must be disabled: %+v", eff)
+	}
+}
+
+func TestFetchRPCAndMath(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req rpcRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method {
+		case "common:getNodes":
+			_, _ = w.Write([]byte(`{"result":[{"uuid":"u1","name":"ZgoCloud HK","region":"HK","weight":1,"traffic_limit":107374182400,"traffic_limit_type":"max"}]}`))
+		case "common:getNodesLatestStatus":
+			_, _ = w.Write([]byte(`{"result":[{"client":"u1","online":true,"net_total_up":10737418240,"net_total_down":53687091200}]}`))
+		default:
+			_, _ = w.Write([]byte(`{"error":"unknown"}`))
+		}
+	}))
+	defer srv.Close()
+
+	t.Setenv("KOMARI_URL", srv.URL)
+	t.Setenv("KOMARI_API_KEY", "k")
+	p := NewPoller(func() config.KomariConfig { return config.KomariConfig{PollIntervalSeconds: 60} })
+	snap, err := p.fetchRPC(context.Background(), p.EffectiveConfig())
+	if err != nil {
+		t.Fatalf("fetchRPC: %v", err)
+	}
+	entry, ok := snap.Nodes["zgo_hk"]
+	if !ok || !strings.Contains(entry.Pct, "50.0%") {
+		t.Fatalf("unexpected entry: %+v", entry)
+	}
+	if computeUsed(10, 20, "max") != 20 || computeUsed(10, 20, "min") != 10 || computeUsed(10, 20, "up") != 10 || computeUsed(10, 20, "down") != 20 || computeUsed(10, 20, "sum") != 30 {
+		t.Fatal("computeUsed mismatch")
+	}
+	if fmtBytes(512*1024*1024) != "512M" || fmtBytes(2*1024*1024*1024) != "2.0G" {
+		t.Fatal("fmtBytes mismatch")
 	}
 }

@@ -31,6 +31,7 @@ type Container struct {
 	CPUPct     float64 `json:"cpu_pct"`
 	MemMB      float64 `json:"mem_mb"`
 	MemLimitMB float64 `json:"mem_limit_mb"`
+	IsSelf     bool    `json:"is_self,omitempty"`
 }
 
 type Snapshot struct {
@@ -38,6 +39,7 @@ type Snapshot struct {
 	Running    int         `json:"running"`
 	Total      int         `json:"total"`
 	Containers []Container `json:"containers"`
+	StatsFresh bool        `json:"stats_fresh,omitempty"`
 	Error      string      `json:"error,omitempty"`
 	UpdatedAt  string      `json:"updated_at"`
 }
@@ -58,6 +60,7 @@ type Poller struct {
 	lastActive      atomic.Int64
 	lastStatsActive atomic.Int64
 	lastCollectAt   atomic.Int64
+	triggerStatsCh  chan struct{}
 	prevMu          sync.Mutex
 	prevCPU         map[string]cpuSample
 }
@@ -83,8 +86,9 @@ func NewPoller(enabled bool, socketPath string, interval time.Duration) *Poller 
 			Transport: tr,
 			Timeout:   3 * time.Second,
 		},
-		snapshot: Snapshot{Containers: []Container{}},
-		prevCPU:  map[string]cpuSample{},
+		snapshot:       Snapshot{Containers: []Container{}},
+		triggerStatsCh: make(chan struct{}, 1),
+		prevCPU:        map[string]cpuSample{},
 	}
 	p.lastActive.Store(time.Now().Unix())
 	return p
@@ -99,8 +103,14 @@ func (p *Poller) Touch() {
 // stats are fetched on demand instead of continuously when the drawer is closed.
 func (p *Poller) TouchStats() {
 	now := time.Now().Unix()
+	prev := p.lastStatsActive.Swap(now)
 	p.lastActive.Store(now)
-	p.lastStatsActive.Store(now)
+	if now-prev > 15 {
+		select {
+		case p.triggerStatsCh <- struct{}{}:
+		default:
+		}
+	}
 }
 
 func (p *Poller) Start(ctx context.Context) {
@@ -113,6 +123,8 @@ func (p *Poller) Start(ctx context.Context) {
 		defer ticker.Stop()
 		for {
 			select {
+			case <-p.triggerStatsCh:
+				p.collect(ctx, true)
 			case <-ticker.C:
 				now := time.Now().Unix()
 				idle := now-p.lastActive.Load() > 30
@@ -305,6 +317,7 @@ func (p *Poller) collect(ctx context.Context, withStats bool) {
 			State:  r.State,
 			Status: r.Status,
 		}
+		c.IsSelf = isSelfContainer(c)
 		if r.State == "running" {
 			running++
 			if !withStats {
@@ -317,6 +330,19 @@ func (p *Poller) collect(ctx context.Context, withStats bool) {
 		}
 		containers[i] = c
 	}
+
+	// Prune removed container IDs from prevCPU so memory stays bounded.
+	liveIDs := make(map[string]struct{}, len(raws))
+	for _, r := range raws {
+		liveIDs[r.ID] = struct{}{}
+	}
+	p.prevMu.Lock()
+	for id := range p.prevCPU {
+		if _, ok := liveIDs[id]; !ok {
+			delete(p.prevCPU, id)
+		}
+	}
+	p.prevMu.Unlock()
 
 	if withStats {
 		// Fetch live CPU/RAM stats using one-shot=true (no 1s dockerd stall).
@@ -356,6 +382,7 @@ func (p *Poller) collect(ctx context.Context, withStats bool) {
 		Running:    running,
 		Total:      len(containers),
 		Containers: containers,
+		StatsFresh: withStats,
 		UpdatedAt:  time.Now().Format("15:04:05"),
 	})
 }

@@ -13,7 +13,8 @@ services:
       - PORT=8080
       - CONFIG_DIR=/config
       - HOST_PROC=/host/proc
-    mem_limit: 64m
+      - GOMEMLIMIT=72MiB
+    mem_limit: 96m
     logging:
       driver: json-file
       options:

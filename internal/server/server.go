@@ -50,11 +50,6 @@ type Server struct {
 	indexRaw  []byte
 	indexErr  error
 
-	// Last rendered index response, keyed by its full-body hash.
-	renderMu   sync.Mutex
-	renderETag string
-	renderGzip []byte
-
 	// Cached embedded static assets with ETag and pre-compressed gzip bytes.
 	assetMu    sync.RWMutex
 	assetCache map[string]*cachedAsset
@@ -86,8 +81,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/docker/{id}/{action}", s.requireAuth(requireCSRFHeader(http.HandlerFunc(s.handleDockerAction))))
 	mux.Handle("GET /api/suggest", s.requireAuth(http.HandlerFunc(s.handleSuggest)))
 
-	mux.Handle("/icons/", s.requireAuth(s.dirHandler("icons", "private, max-age=2592000")))
-	mux.Handle("/custom-wallpapers/", s.requireAuth(s.dirHandler("images", "private, max-age=2592000")))
+	mux.Handle("/icons/", s.requireAuth(s.dirHandler("icons", "private, max-age=3600, must-revalidate")))
+	mux.Handle("/custom-wallpapers/", s.requireAuth(s.dirHandler("images", "private, max-age=3600, must-revalidate")))
 
 	mux.HandleFunc("/", s.handleSPA)
 
@@ -124,13 +119,28 @@ func (s *Server) dirHandler(subdir, cacheControl string) http.Handler {
 	if subdir == "images" {
 		prefix = "/custom-wallpapers/"
 	}
-	root, rootErr := os.OpenRoot(baseDir)
-	var fileServer http.Handler
-	if rootErr == nil {
-		fileServer = http.FileServer(http.FS(root.FS()))
+	var (
+		mu         sync.Mutex
+		root       *os.Root
+		fileServer http.Handler
+	)
+	getRoot := func() (*os.Root, http.Handler, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if root != nil {
+			return root, fileServer, nil
+		}
+		r, err := os.OpenRoot(baseDir)
+		if err != nil {
+			return nil, nil, err
+		}
+		root = r
+		fileServer = http.FileServer(http.FS(r.FS()))
+		return root, fileServer, nil
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if rootErr != nil {
+		rt, fsHandler, err := getRoot()
+		if err != nil {
 			http.NotFound(w, r)
 			return
 		}
@@ -140,7 +150,7 @@ func (s *Server) dirHandler(subdir, cacheControl string) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		if f, err := root.Open(rel); err != nil {
+		if f, err := rt.Open(rel); err != nil {
 			http.NotFound(w, r)
 			return
 		} else {
@@ -157,7 +167,7 @@ func (s *Server) dirHandler(subdir, cacheControl string) http.Handler {
 		if cacheControl != "" {
 			w.Header().Set("Cache-Control", cacheControl)
 		}
-		http.StripPrefix(prefix, fileServer).ServeHTTP(w, r)
+		http.StripPrefix(prefix, fsHandler).ServeHTTP(w, r)
 	})
 }
 
@@ -195,6 +205,7 @@ func (s *Server) buildTelemetryPayload() map[string]any {
 		"host":            s.host.Get(),
 		"docker":          s.docker.Get(),
 		"komari":          s.komari.Get(),
+		"config_version":  s.store.Snapshot().Version,
 		"updated_at":      now.Format("15:04:05"),
 		"generated_at_ms": now.UnixMilli(),
 	}
@@ -296,6 +307,21 @@ func (s *Server) renderIndexHTML(w http.ResponseWriter, r *http.Request) bool {
 
 	bootstrapJSON := safeInlineJSON(s.buildBootstrapPayload(r))
 
+	h := sha256.New()
+	h.Write(raw)
+	h.Write(bootstrapJSON)
+	etag := `W/"` + hex.EncodeToString(h.Sum(nil)[:16]) + `"`
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "private, no-cache")
+	w.Header().Set("ETag", etag)
+	w.Header().Add("Vary", "Cookie")
+
+	if etagMatches(r.Header.Get("If-None-Match"), etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return true
+	}
+
 	var script bytes.Buffer
 	script.WriteString("<script>window.__BOOTSTRAP__=")
 	script.Write(bootstrapJSON)
@@ -305,48 +331,15 @@ func (s *Server) renderIndexHTML(w http.ResponseWriter, r *http.Request) bool {
 
 	out := bytes.Replace(raw, []byte("<!--__INLINE_DATA__-->"), script.Bytes(), 1)
 
-	h := sha256.New()
-	h.Write(raw)
-	h.Write(bootstrapJSON)
-	etag := `W/"` + hex.EncodeToString(h.Sum(nil)[:16]) + `"`
-
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("ETag", etag)
-	w.Header().Add("Vary", "Cookie")
-
-	if etagMatches(r.Header.Get("If-None-Match"), etag) {
-		w.WriteHeader(http.StatusNotModified)
-		return true
-	}
-
 	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
-		bodySum := sha256.Sum256(out)
-		bodyKey := hex.EncodeToString(bodySum[:16])
-
-		s.renderMu.Lock()
-		var body []byte
-		if s.renderETag == bodyKey {
-			body = s.renderGzip
-		}
-		s.renderMu.Unlock()
-
-		if body == nil {
-			var buf bytes.Buffer
-			gz := gzipPool.Get().(*gzip.Writer)
-			gz.Reset(&buf)
-			_, _ = gz.Write(out)
-			_ = gz.Close()
-			gzipPool.Put(gz)
-			body = buf.Bytes()
-
-			s.renderMu.Lock()
-			s.renderETag = bodyKey
-			s.renderGzip = body
-			s.renderMu.Unlock()
-		}
+		var buf bytes.Buffer
+		gz := gzipPool.Get().(*gzip.Writer)
+		gz.Reset(&buf)
+		_, _ = gz.Write(out)
+		_ = gz.Close()
+		gzipPool.Put(gz)
 		w.Header().Set("Content-Encoding", "gzip")
-		_, _ = w.Write(body)
+		_, _ = w.Write(buf.Bytes())
 		return true
 	}
 
@@ -436,7 +429,7 @@ func (s *Server) handleSPA(w http.ResponseWriter, r *http.Request) {
 						w.WriteHeader(http.StatusNotModified)
 						return
 					}
-					if len(asset.gzipData) > 0 && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+					if len(asset.gzipData) > 0 && r.Header.Get("Range") == "" && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 						w.Header().Set("Content-Encoding", "gzip")
 						_, _ = w.Write(asset.gzipData)
 						return

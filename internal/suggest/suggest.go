@@ -76,11 +76,14 @@ func Fetch(ctx context.Context, query, provider string) []string {
 	if q == "" {
 		return []string{}
 	}
-	if len(q) > maxQueryLen {
-		q = q[:maxQueryLen]
+	if runes := []rune(q); len(runes) > maxQueryLen {
+		q = string(runes[:maxQueryLen])
 	}
 
 	prov := strings.ToLower(provider)
+	if prov == "github" {
+		return []string{}
+	}
 	cacheKey := prov + "\x00" + strings.ToLower(q)
 	if hit, ok := getCached(cacheKey); ok {
 		return hit

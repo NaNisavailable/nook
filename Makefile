@@ -5,7 +5,9 @@ build:
 	go build -ldflags="-s -w" -o nook .
 
 test:
-	go test -v ./...
+	go vet ./...
+	go test -race -v ./...
+	npm --prefix frontend run test
 
 dev:
 	PORT=8080 CONFIG_DIR=./config go run .

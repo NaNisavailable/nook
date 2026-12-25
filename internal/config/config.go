@@ -126,7 +126,14 @@ func defaultAppConfig() AppConfig {
 			Suggestions:     true,
 		},
 		Network: NetworkConfig{
-			LANHosts:    []string{"localhost", "127.0.0.1", "::1", "192.168.*", "10.*", "172.16.*", "172.17.*", "172.18.*", "172.19.*", "172.2*", "172.30.*", "172.31.*", "*.local"},
+			LANHosts: []string{
+				"localhost", "127.0.0.1", "::1",
+				"192.168.*", "10.*",
+				"172.16.*", "172.17.*", "172.18.*", "172.19.*",
+				"172.20.*", "172.21.*", "172.22.*", "172.23.*", "172.24.*",
+				"172.25.*", "172.26.*", "172.27.*", "172.28.*", "172.29.*",
+				"172.30.*", "172.31.*", "*.local",
+			},
 			RemoteHosts: []string{"home.nas", "*.nas", "*.ts.net"},
 		},
 		Host: HostConfig{
@@ -182,10 +189,26 @@ func (s *Store) Reload() error {
 	if err := readYAML(filepath.Join(s.dir, "services.yaml"), &svcs); err != nil && !os.IsNotExist(err) {
 		return err
 	}
+	if svcs.Groups == nil {
+		svcs.Groups = []ServiceGroup{}
+	}
+	for i := range svcs.Groups {
+		if svcs.Groups[i].Items == nil {
+			svcs.Groups[i].Items = []ServiceItem{}
+		}
+	}
 
 	var bms BookmarksFile
 	if err := readYAML(filepath.Join(s.dir, "bookmarks.yaml"), &bms); err != nil && !os.IsNotExist(err) {
 		return err
+	}
+	if bms.Groups == nil {
+		bms.Groups = []BookmarkGroup{}
+	}
+	for i := range bms.Groups {
+		if bms.Groups[i].Items == nil {
+			bms.Groups[i].Items = []BookmarkItem{}
+		}
 	}
 
 	s.mu.Lock()
