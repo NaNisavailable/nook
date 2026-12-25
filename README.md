@@ -4,11 +4,11 @@
 
 ![Nook paper 主题](docs/images/paper.svg)
 
-| scenic 壁纸主题 | sidebar 深色主题 |
-|---|---|
-| ![Nook scenic 主题](docs/images/scenic.svg) | ![Nook sidebar 主题](docs/images/sidebar.svg) |
+| scenic 壁纸主题 | sidebar 深色主题 | 移动端 |
+|---|---|---|
+| ![Nook scenic 主题](docs/images/scenic.svg) | ![Nook sidebar 主题](docs/images/sidebar.svg) | ![Nook 移动端](docs/images/mobile.svg) |
 
-- 服务端把服务列表、书签和初始监控快照直接写进首屏 HTML，首屏 JS 约 21KB gzip、CSS 约 11KB gzip，共 3 个请求。
+- 服务端把服务列表、书签和初始监控快照直接写进首屏 HTML，当前构建首屏静态资源约 33.0KB gzip（HTML 壳 1.3KB + JS 21.0KB + CSS 10.7KB），共 3 个请求；内联配置与遥测体积随服务数量变化。
 - 根据访问域名自动判断局域网或远程地址，卡片角标标明当前走哪条线路。
 - 设置一个环境变量就能启用 Key 鉴权，不设时跳过登录。
 - 挂载 Docker socket 后，可在抽屉里查看中文状态并停止、重启或启动容器。
@@ -23,12 +23,13 @@ cd nook
 cp config.example/*.yaml config/   # 复制配置模板（config/icons 是内置图标，别删）
 cp docker-compose.example.yml docker-compose.yml   # compose 自己创建，不进 git
 cp .env.example .env               # 必填：本地变量（鉴权 Key 等）放这里，不进 git；没有 .env 容器起不来
-docker compose up -d --build
+docker compose pull                # 拉取 j4995210101/nook:latest
+docker compose up -d
 ```
 
 打开 `http://<你的IP>:12345`。修改 `config/` 下的 YAML 保存后自动生效，不需要重启容器。
 
-更新时执行 `git pull && docker compose up -d --build`。`docker-compose.yml`、`.env` 和 `config/` 都不进 git，拉取代码不会覆盖你的端口、路径、网络或环境变量。
+更新时执行 `git pull && docker compose pull && docker compose up -d`。默认使用预构建镜像 `j4995210101/nook:latest`，不需要在 NAS 上编译；如需本地构建，把 `docker-compose.yml` 里的 `image: j4995210101/nook:latest` 改为 `build: .`，再执行 `docker compose up -d --build`。`docker-compose.yml`、`.env` 和 `config/` 都不进 git，拉取代码不会覆盖你的端口、路径、网络或环境变量。
 
 ## 配置
 
@@ -58,6 +59,8 @@ groups:
 | `network.lan_hosts` / `network.remote_hosts` | 在 `config.yaml` 里定义哪些入口域名算局域网或远程，支持 `*` 通配 |
 | `NOOK_AUTH_KEY` | 在 `.env` 中设置后启用鉴权 |
 | `TRUSTED_PROXIES` | 经非回环反向代理访问时，在 `.env` 里填写反代 IP 或 CIDR |
+| `KOMARI_URL` / `KOMARI_API_KEY` | 在 `.env` 中同时设置后启用 Komari 节点探针 |
+| `KOMARI_INSECURE_SKIP_VERIFY` | Komari 使用自签 HTTPS 证书时设为 `true`，默认 `false` |
 
 其余选项（默认主题、搜索引擎、主机磁盘路径与轮询间隔）看 `config.example/config.yaml` 里的注释。
 

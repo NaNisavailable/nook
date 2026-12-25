@@ -1,6 +1,7 @@
 services:
   nook:
-    build: .
+    image: j4995210101/nook:latest
+    # 本地构建时改为：build: .
     container_name: nook
     restart: unless-stopped
     ports:
