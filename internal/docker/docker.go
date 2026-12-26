@@ -15,6 +15,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"nook/internal/config"
 )
 
 var (
@@ -50,19 +52,64 @@ type cpuSample struct {
 }
 
 type Poller struct {
-	enabled         bool
-	socketPath      string
-	interval        time.Duration
-	client          *http.Client
-	collectMu       sync.Mutex
-	mu              sync.RWMutex
-	snapshot        Snapshot
-	lastActive      atomic.Int64
-	lastStatsActive atomic.Int64
-	lastCollectAt   atomic.Int64
-	triggerStatsCh  chan struct{}
-	prevMu          sync.Mutex
-	prevCPU         map[string]cpuSample
+	cfgGetter        func() config.DockerConfig
+	staticDisabled   bool
+	defaultTransport *http.Transport
+	client           *http.Client
+	sockMu           sync.Mutex
+	lastSocketPath   string
+	collectMu        sync.Mutex
+	mu               sync.RWMutex
+	snapshot         Snapshot
+	lastActive       atomic.Int64
+	lastStatsActive  atomic.Int64
+	lastCollectAt    atomic.Int64
+	triggerStatsCh   chan struct{}
+	prevMu           sync.Mutex
+	prevCPU          map[string]cpuSample
+}
+
+func (p *Poller) currentConfig() (enabled bool, socketPath string, interval time.Duration) {
+	var cfg config.DockerConfig
+	if p.cfgGetter != nil {
+		cfg = p.cfgGetter()
+	}
+	socketPath = cfg.Socket
+	if socketPath == "" {
+		socketPath = "/var/run/docker.sock"
+	}
+	interval = time.Duration(cfg.PollIntervalSeconds) * time.Second
+	if interval <= 0 {
+		interval = 5 * time.Second
+	}
+	return cfg.Enabled, socketPath, interval
+}
+
+func (p *Poller) currentSocketPath() string {
+	_, sock, _ := p.currentConfig()
+	return sock
+}
+
+func NewDynamicPoller(cfgGetter func() config.DockerConfig) *Poller {
+	p := &Poller{
+		cfgGetter:      cfgGetter,
+		snapshot:       Snapshot{Containers: []Container{}},
+		triggerStatsCh: make(chan struct{}, 1),
+		prevCPU:        map[string]cpuSample{},
+	}
+	tr := &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "unix", p.currentSocketPath())
+		},
+	}
+	p.defaultTransport = tr
+	p.client = &http.Client{
+		Transport: tr,
+		Timeout:   3 * time.Second,
+	}
+	p.lastActive.Store(time.Now().Unix())
+	return p
 }
 
 func NewPoller(enabled bool, socketPath string, interval time.Duration) *Poller {
@@ -72,25 +119,18 @@ func NewPoller(enabled bool, socketPath string, interval time.Duration) *Poller 
 	if interval <= 0 {
 		interval = 5 * time.Second
 	}
-	tr := &http.Transport{
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			var d net.Dialer
-			return d.DialContext(ctx, "unix", socketPath)
-		},
+	secs := int(interval / time.Second)
+	if secs <= 0 {
+		secs = 5
 	}
-	p := &Poller{
-		enabled:    enabled,
-		socketPath: socketPath,
-		interval:   interval,
-		client: &http.Client{
-			Transport: tr,
-			Timeout:   3 * time.Second,
-		},
-		snapshot:       Snapshot{Containers: []Container{}},
-		triggerStatsCh: make(chan struct{}, 1),
-		prevCPU:        map[string]cpuSample{},
-	}
-	p.lastActive.Store(time.Now().Unix())
+	p := NewDynamicPoller(func() config.DockerConfig {
+		return config.DockerConfig{
+			Enabled:             enabled,
+			Socket:              socketPath,
+			PollIntervalSeconds: secs,
+		}
+	})
+	p.staticDisabled = !enabled
 	return p
 }
 
@@ -114,18 +154,19 @@ func (p *Poller) TouchStats() {
 }
 
 func (p *Poller) Start(ctx context.Context) {
-	if !p.enabled {
+	if p.staticDisabled {
 		return
 	}
 	go func() {
 		p.collect(ctx, false)
-		ticker := time.NewTicker(p.interval)
-		defer ticker.Stop()
 		for {
+			_, _, interval := p.currentConfig()
+			timer := time.NewTimer(interval)
 			select {
 			case <-p.triggerStatsCh:
+				timer.Stop()
 				p.collect(ctx, true)
-			case <-ticker.C:
+			case <-timer.C:
 				now := time.Now().Unix()
 				idle := now-p.lastActive.Load() > 30
 				if idle && now-p.lastCollectAt.Load() < 60 {
@@ -134,6 +175,7 @@ func (p *Poller) Start(ctx context.Context) {
 				withStats := now-p.lastStatsActive.Load() <= 15
 				p.collect(ctx, withStats)
 			case <-ctx.Done():
+				timer.Stop()
 				return
 			}
 		}
@@ -187,7 +229,8 @@ func isSelfContainer(c Container) bool {
 // Action runs a lifecycle action ("stop" or "restart") on a container via
 // the Docker socket API, then refreshes the container list quickly.
 func (p *Poller) Action(ctx context.Context, id, action string) error {
-	if !p.enabled {
+	enabled, _, _ := p.currentConfig()
+	if !enabled {
 		return fmt.Errorf("%w: docker monitoring is disabled", ErrForbidden)
 	}
 	if action != "stop" && action != "restart" {
@@ -246,7 +289,24 @@ func (p *Poller) collect(ctx context.Context, withStats bool) {
 	defer p.collectMu.Unlock()
 	p.lastCollectAt.Store(time.Now().Unix())
 
-	if _, err := os.Stat(p.socketPath); err != nil {
+	enabled, socketPath, _ := p.currentConfig()
+	if !enabled {
+		p.setSnapshot(Snapshot{
+			Available:  false,
+			Containers: []Container{},
+			UpdatedAt:  time.Now().Format("15:04:05"),
+		})
+		return
+	}
+
+	p.sockMu.Lock()
+	if p.lastSocketPath != "" && p.lastSocketPath != socketPath && p.defaultTransport != nil {
+		p.defaultTransport.CloseIdleConnections()
+	}
+	p.lastSocketPath = socketPath
+	p.sockMu.Unlock()
+
+	if _, err := os.Stat(socketPath); err != nil {
 		p.setSnapshot(Snapshot{
 			Available:  false,
 			Containers: []Container{},

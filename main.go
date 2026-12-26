@@ -74,17 +74,14 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	hostPoller := host.NewPoller(
-		snap.Config.Host.DiskPath,
-		time.Duration(snap.Config.Host.PollIntervalSeconds)*time.Second,
-	)
+	hostPoller := host.NewDynamicPoller(func() config.HostConfig {
+		return store.Snapshot().Config.Host
+	})
 	hostPoller.Start(ctx)
 
-	dockerPoller := docker.NewPoller(
-		snap.Config.Docker.Enabled,
-		snap.Config.Docker.Socket,
-		time.Duration(snap.Config.Docker.PollIntervalSeconds)*time.Second,
-	)
+	dockerPoller := docker.NewDynamicPoller(func() config.DockerConfig {
+		return store.Snapshot().Config.Docker
+	})
 	dockerPoller.Start(ctx)
 
 	komariPoller := komari.NewPoller(func() config.KomariConfig {
@@ -102,9 +99,14 @@ func main() {
 		log.Printf("warning: Docker monitoring is enabled without NOOK_AUTH_KEY; anyone with HTTP access can view and control containers")
 	}
 
+	srvInstance := server.New(store, hostPoller, dockerPoller, komariPoller, staticFS, authKey)
+	if err := srvInstance.EnableAssetCache(ctx); err != nil {
+		log.Printf("warning: asset version cache watcher disabled: %v", err)
+	}
+
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           server.New(store, hostPoller, dockerPoller, komariPoller, staticFS, authKey).Handler(),
+		Handler:           srvInstance.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      45 * time.Second,

@@ -9,6 +9,8 @@ import (
 	"github.com/shirou/gopsutil/v4/cpu"
 	"github.com/shirou/gopsutil/v4/disk"
 	"github.com/shirou/gopsutil/v4/mem"
+
+	"nook/internal/config"
 )
 
 type Stats struct {
@@ -24,10 +26,20 @@ type Stats struct {
 }
 
 type Poller struct {
-	diskPath string
-	interval time.Duration
-	mu       sync.RWMutex
-	stats    Stats
+	cfgGetter func() config.HostConfig
+	mu        sync.RWMutex
+	stats     Stats
+}
+
+func NewDynamicPoller(cfgGetter func() config.HostConfig) *Poller {
+	if os.Getenv("HOST_PROC") == "" {
+		if _, err := os.Stat("/host/proc/stat"); err == nil {
+			_ = os.Setenv("HOST_PROC", "/host/proc")
+		}
+	}
+	return &Poller{
+		cfgGetter: cfgGetter,
+	}
 }
 
 func NewPoller(diskPath string, interval time.Duration) *Poller {
@@ -37,27 +49,45 @@ func NewPoller(diskPath string, interval time.Duration) *Poller {
 	if interval <= 0 {
 		interval = 3 * time.Second
 	}
-	if os.Getenv("HOST_PROC") == "" {
-		if _, err := os.Stat("/host/proc/stat"); err == nil {
-			_ = os.Setenv("HOST_PROC", "/host/proc")
+	secs := int(interval / time.Second)
+	if secs <= 0 {
+		secs = 3
+	}
+	return NewDynamicPoller(func() config.HostConfig {
+		return config.HostConfig{
+			DiskPath:            diskPath,
+			PollIntervalSeconds: secs,
 		}
+	})
+}
+
+func (p *Poller) currentConfig() (diskPath string, interval time.Duration) {
+	var cfg config.HostConfig
+	if p.cfgGetter != nil {
+		cfg = p.cfgGetter()
 	}
-	return &Poller{
-		diskPath: diskPath,
-		interval: interval,
+	diskPath = cfg.DiskPath
+	if diskPath == "" {
+		diskPath = "/"
 	}
+	interval = time.Duration(cfg.PollIntervalSeconds) * time.Second
+	if interval <= 0 {
+		interval = 3 * time.Second
+	}
+	return diskPath, interval
 }
 
 func (p *Poller) Start(ctx context.Context) {
 	go func() {
 		p.collect(ctx)
-		ticker := time.NewTicker(p.interval)
-		defer ticker.Stop()
 		for {
+			_, interval := p.currentConfig()
+			timer := time.NewTimer(interval)
 			select {
-			case <-ticker.C:
+			case <-timer.C:
 				p.collect(ctx)
 			case <-ctx.Done():
+				timer.Stop()
 				return
 			}
 		}
@@ -68,6 +98,7 @@ func (p *Poller) collect(ctx context.Context) {
 	tickCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 
+	diskPath, _ := p.currentConfig()
 	var st Stats
 	okAny := false
 
@@ -81,7 +112,7 @@ func (p *Poller) collect(ctx context.Context) {
 		st.MemTotalGB = round1(float64(vm.Total) / (1024 * 1024 * 1024))
 		okAny = true
 	}
-	if du, err := disk.UsageWithContext(tickCtx, p.diskPath); err == nil && du != nil {
+	if du, err := disk.UsageWithContext(tickCtx, diskPath); err == nil && du != nil {
 		st.DiskPct = round1(du.UsedPercent)
 		st.DiskUsedGB = round1(float64(du.Used) / (1024 * 1024 * 1024))
 		st.DiskTotalGB = round1(float64(du.Total) / (1024 * 1024 * 1024))

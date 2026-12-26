@@ -1,7 +1,9 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -364,4 +366,152 @@ func TestWallpaperVersionsRecursesAndPreservesRelativeNames(t *testing.T) {
 			t.Errorf("wallpaperVersions()[%q] = %q, want %q", key, got, wantVersion)
 		}
 	}
+}
+
+func BenchmarkRenderIndexHTML(b *testing.B) {
+	dir := b.TempDir()
+	iconDir := filepath.Join(dir, "icons")
+	imgDir := filepath.Join(dir, "images")
+	_ = os.MkdirAll(iconDir, 0o755)
+	_ = os.MkdirAll(imgDir, 0o755)
+
+	var sb strings.Builder
+	sb.WriteString("groups:\n  - name: \"Services\"\n    icon: \"/icons/icon-0.svg\"\n    items:\n")
+	for i := 0; i < 30; i++ {
+		name := fmt.Sprintf("icon-%d.svg", i)
+		_ = os.WriteFile(filepath.Join(iconDir, name), []byte("<svg/>"), 0o644)
+		fmt.Fprintf(&sb, "      - name: \"Svc %d\"\n        icon: \"/icons/%s\"\n        url_lan: \"http://192.168.1.10:%d\"\n", i, name, 8000+i)
+	}
+	for i := 0; i < 6; i++ {
+		_ = os.WriteFile(filepath.Join(imgDir, fmt.Sprintf("wp-%d.webp", i)), []byte("webp"), 0o644)
+	}
+	_ = os.WriteFile(filepath.Join(dir, "services.yaml"), []byte(sb.String()), 0o644)
+
+	store, err := config.NewStore(dir)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(store.Close)
+
+	hp := host.NewPoller("/", time.Hour)
+	dp := docker.NewPoller(false, filepath.Join(dir, "missing.sock"), time.Hour)
+	kp := komari.NewPoller(func() config.KomariConfig { return config.KomariConfig{} })
+	static := fstest.MapFS{
+		"index.html": &fstest.MapFile{Data: []byte("<html><head><!--__INLINE_DATA__--></head><body></body></html>")},
+	}
+	srv := New(store, hp, dp, kp, static, "")
+	ctx, cancel := context.WithCancel(context.Background())
+	b.Cleanup(cancel)
+	if err := srv.EnableAssetCache(ctx); err != nil {
+		b.Fatal(err)
+	}
+	h := srv.Handler()
+
+	b.Run("200-gzip", func(b *testing.B) {
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.Header.Set("Accept-Encoding", "gzip")
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				b.Fatalf("status = %d", rec.Code)
+			}
+		}
+	})
+
+	reqInit := httptest.NewRequest(http.MethodGet, "/", nil)
+	recInit := httptest.NewRecorder()
+	h.ServeHTTP(recInit, reqInit)
+	etag := recInit.Header().Get("ETag")
+
+	b.Run("304-revalidate", func(b *testing.B) {
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.Header.Set("If-None-Match", etag)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusNotModified {
+				b.Fatalf("status = %d", rec.Code)
+			}
+		}
+	})
+}
+
+func TestAssetCacheLiveFSNotify(t *testing.T) {
+	srv, dir := newFullTestServer(t, "")
+	iconDir := filepath.Join(dir, "icons")
+	imgDir := filepath.Join(dir, "images")
+	if err := os.MkdirAll(iconDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(imgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	iconPath := filepath.Join(iconDir, "live.svg")
+	if err := os.WriteFile(iconPath, []byte("<svg>1</svg>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t1 := time.Unix(1700000100, 111000000)
+	if err := os.Chtimes(iconPath, t1, t1); err != nil {
+		t.Fatal(err)
+	}
+	servicesYAML := `groups:
+  - name: "Live"
+    items:
+      - name: "App"
+        icon: "/icons/live.svg"
+`
+	if err := os.WriteFile(filepath.Join(dir, "services.yaml"), []byte(servicesYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.store.Reload(); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := srv.EnableAssetCache(ctx); err != nil {
+		t.Fatalf("EnableAssetCache: %v", err)
+	}
+	h := srv.Handler()
+
+	rec1 := httptest.NewRecorder()
+	h.ServeHTTP(rec1, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec1.Code != http.StatusOK || !strings.Contains(rec1.Body.String(), "/icons/live.svg?v=1700000100111000000") {
+		t.Fatalf("expected initial cached icon version in HTML, code=%d body=%s", rec1.Code, rec1.Body.String())
+	}
+	etag1 := rec1.Header().Get("ETag")
+
+	// Update icon file and create a nested wallpaper; fsnotify should refresh both caches.
+	if err := os.WriteFile(iconPath, []byte("<svg>2</svg>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t2 := time.Unix(1700000100, 999000000)
+	if err := os.Chtimes(iconPath, t2, t2); err != nil {
+		t.Fatal(err)
+	}
+	nestedDir := filepath.Join(imgDir, "sub")
+	if err := os.MkdirAll(nestedDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	wpPath := filepath.Join(nestedDir, "new.webp")
+	if err := os.WriteFile(wpPath, []byte("wp"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+		body := rec.Body.String()
+		if strings.Contains(body, "/icons/live.svg?v=1700000100999000000") &&
+			strings.Contains(body, "/custom-wallpapers/sub/new.webp") &&
+			rec.Header().Get("ETag") != etag1 {
+			return
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	t.Fatal("timed out waiting for fsnotify asset cache refresh")
 }

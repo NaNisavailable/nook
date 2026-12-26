@@ -3,12 +3,14 @@ package server
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"mime"
 	"net"
 	"net/http"
@@ -19,6 +21,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fsnotify/fsnotify"
+
 	"nook/internal/config"
 	"nook/internal/docker"
 	"nook/internal/host"
@@ -26,11 +30,30 @@ import (
 	"nook/internal/suggest"
 )
 
+const (
+	maxAssetDepth   = 4
+	maxAssetEntries = 256
+	maxBootCacheLen = 16
+)
+
 type cachedAsset struct {
 	data        []byte
 	gzipData    []byte
 	etag        string
 	contentType string
+}
+
+type bootstrapCacheKey struct {
+	configVersion int64
+	assetSeq      uint64
+	hostHeader    string
+	detectedMode  string
+	authEnabled   bool
+}
+
+type cachedBootstrap struct {
+	jsonBytes []byte
+	etag      string
 }
 
 type Server struct {
@@ -54,6 +77,19 @@ type Server struct {
 	// Cached embedded static assets with ETag and pre-compressed gzip bytes.
 	assetMu    sync.RWMutex
 	assetCache map[string]*cachedAsset
+
+	// In-memory cache of local /icons/ and /custom-wallpapers/ mtime versions
+	// (populated by EnableAssetCache and kept fresh via fsnotify so GET /
+	// performs zero disk syscalls on the TTFB critical path).
+	assetVerMu      sync.RWMutex
+	assetVerEnabled bool
+	assetVerSeq     uint64
+	iconVersions    map[string]string
+	wpVersions      map[string]string
+
+	// Cached serialized bootstrap JSON + ETag keyed by (configVersion, assetSeq, host, mode, auth).
+	bootCacheMu sync.RWMutex
+	bootCache   map[bootstrapCacheKey]cachedBootstrap
 }
 
 func New(store *config.Store, h *host.Poller, d *docker.Poller, k *komari.Poller, staticFS fs.FS, authKey string) *Server {
@@ -68,6 +104,7 @@ func New(store *config.Store, h *host.Poller, d *docker.Poller, k *komari.Poller
 		trustedProxies: parseTrustedProxies(),
 		loginAttempts:  map[string]*loginAttempt{},
 		assetCache:     map[string]*cachedAsset{},
+		bootCache:      map[bootstrapCacheKey]cachedBootstrap{},
 	}
 }
 
@@ -181,6 +218,167 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
+func scanDirVersions(root, urlPrefix string) (map[string]string, []string) {
+	var (
+		out  map[string]string
+		dirs []string
+	)
+	_ = filepath.WalkDir(root, func(filePath string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if filePath == root {
+			dirs = append(dirs, root)
+			return nil
+		}
+		if strings.HasPrefix(entry.Name(), ".") {
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, err := filepath.Rel(root, filePath)
+		if err != nil {
+			return nil
+		}
+		slashRel := filepath.ToSlash(rel)
+		depth := strings.Count(slashRel, "/")
+		if entry.IsDir() {
+			if depth >= maxAssetDepth {
+				return filepath.SkipDir
+			}
+			dirs = append(dirs, filePath)
+			return nil
+		}
+		if depth >= maxAssetDepth || len(out) >= maxAssetEntries {
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil || info.IsDir() {
+			return nil
+		}
+		if out == nil {
+			out = make(map[string]string)
+		}
+		out[urlPrefix+slashRel] = fmt.Sprintf("%d", info.ModTime().UnixNano())
+		return nil
+	})
+	return out, dirs
+}
+
+func (s *Server) refreshAssetVersions() ([]string, []string) {
+	iconsRoot := filepath.Join(s.store.Dir(), "icons")
+	imagesRoot := filepath.Join(s.store.Dir(), "images")
+	iconVers, iconDirs := scanDirVersions(iconsRoot, "/icons/")
+	wpVers, imgDirs := scanDirVersions(imagesRoot, "/custom-wallpapers/")
+
+	s.assetVerMu.Lock()
+	s.iconVersions = iconVers
+	s.wpVersions = wpVers
+	s.assetVerSeq++
+	s.assetVerMu.Unlock()
+
+	s.bootCacheMu.Lock()
+	clear(s.bootCache)
+	s.bootCacheMu.Unlock()
+
+	return iconDirs, imgDirs
+}
+
+// EnableAssetCache activates zero-syscall in-memory caching for /icons/,
+// /custom-wallpapers/ mtime versions, and serialized bootstrap payloads, kept
+// fresh via fsnotify until ctx is canceled.
+func (s *Server) EnableAssetCache(ctx context.Context) error {
+	iconDirs, imgDirs := s.refreshAssetVersions()
+	s.assetVerMu.Lock()
+	s.assetVerEnabled = true
+	s.assetVerMu.Unlock()
+
+	watcher, err := fsnotify.NewWatcher()
+	if err != nil {
+		return err
+	}
+	watched := map[string]struct{}{}
+	addWatch := func(dir string) {
+		if _, ok := watched[dir]; ok {
+			return
+		}
+		if err := watcher.Add(dir); err == nil {
+			watched[dir] = struct{}{}
+		}
+	}
+	addWatch(s.store.Dir())
+	for _, d := range iconDirs {
+		addWatch(d)
+	}
+	for _, d := range imgDirs {
+		addWatch(d)
+	}
+
+	iconsPrefix := filepath.Clean(filepath.Join(s.store.Dir(), "icons"))
+	imagesPrefix := filepath.Clean(filepath.Join(s.store.Dir(), "images"))
+	isAssetPath := func(name string) bool {
+		clean := filepath.Clean(name)
+		return clean == iconsPrefix || strings.HasPrefix(clean, iconsPrefix+string(filepath.Separator)) ||
+			clean == imagesPrefix || strings.HasPrefix(clean, imagesPrefix+string(filepath.Separator))
+	}
+
+	go func() {
+		defer watcher.Close()
+		var (
+			timer  *time.Timer
+			timerC <-chan time.Time
+		)
+		defer func() {
+			if timer != nil {
+				timer.Stop()
+			}
+		}()
+		trigger := func() {
+			if timer != nil {
+				if !timer.Stop() {
+					select {
+					case <-timer.C:
+					default:
+					}
+				}
+				timer.Reset(50 * time.Millisecond)
+			} else {
+				timer = time.NewTimer(50 * time.Millisecond)
+			}
+			timerC = timer.C
+		}
+		for {
+			select {
+			case ev, ok := <-watcher.Events:
+				if !ok {
+					return
+				}
+				if isAssetPath(ev.Name) {
+					trigger()
+				}
+			case <-timerC:
+				timerC = nil
+				newIconDirs, newImgDirs := s.refreshAssetVersions()
+				for _, d := range newIconDirs {
+					addWatch(d)
+				}
+				for _, d := range newImgDirs {
+					addWatch(d)
+				}
+			case err, ok := <-watcher.Errors:
+				if !ok {
+					return
+				}
+				log.Printf("asset version watcher error: %v", err)
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return nil
+}
+
 func (s *Server) versionIconURL(raw string) string {
 	if !strings.HasPrefix(raw, "/icons/") || strings.Contains(raw, "?") {
 		return raw
@@ -188,6 +386,16 @@ func (s *Server) versionIconURL(raw string) string {
 	rel := path.Clean(strings.TrimPrefix(raw, "/icons/"))
 	if rel == "" || rel == "." || strings.HasPrefix(rel, "/") || strings.HasPrefix(rel, "..") {
 		return raw
+	}
+	s.assetVerMu.RLock()
+	enabled := s.assetVerEnabled
+	cachedVer := s.iconVersions["/icons/"+rel]
+	s.assetVerMu.RUnlock()
+	if enabled {
+		if cachedVer == "" {
+			return raw
+		}
+		return raw + "?v=" + cachedVer
 	}
 	info, err := os.Stat(filepath.Join(s.store.Dir(), "icons", filepath.FromSlash(rel)))
 	if err != nil || info.IsDir() {
@@ -197,40 +405,14 @@ func (s *Server) versionIconURL(raw string) string {
 }
 
 func (s *Server) wallpaperVersions() map[string]string {
-	root := filepath.Join(s.store.Dir(), "images")
-	var out map[string]string
-	if err := filepath.WalkDir(root, func(filePath string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if filePath == root {
-			return nil
-		}
-		if strings.HasPrefix(entry.Name(), ".") {
-			if entry.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if entry.IsDir() {
-			return nil
-		}
-		info, err := entry.Info()
-		if err != nil || info.IsDir() {
-			return nil
-		}
-		rel, err := filepath.Rel(root, filePath)
-		if err != nil {
-			return err
-		}
-		if out == nil {
-			out = make(map[string]string)
-		}
-		out["/custom-wallpapers/"+filepath.ToSlash(rel)] = fmt.Sprintf("%d", info.ModTime().UnixNano())
-		return nil
-	}); err != nil {
-		return nil
+	s.assetVerMu.RLock()
+	enabled := s.assetVerEnabled
+	cached := s.wpVersions
+	s.assetVerMu.RUnlock()
+	if enabled {
+		return cached
 	}
+	out, _ := scanDirVersions(filepath.Join(s.store.Dir(), "images"), "/custom-wallpapers/")
 	if len(out) == 0 {
 		return nil
 	}
@@ -276,16 +458,17 @@ func (s *Server) versionBookmarks(groups []config.BookmarkGroup) []config.Bookma
 	return out
 }
 
-func (s *Server) buildBootstrapPayload(r *http.Request) map[string]any {
-	snap := s.store.Snapshot()
-	hostHeader := r.Host
+func (s *Server) requestHostAndMode(r *http.Request) (hostHeader, detectedMode string) {
+	hostHeader = r.Host
 	if s.isTrustedProxy(r.RemoteAddr) {
 		if fwd := r.Header.Get("X-Forwarded-Host"); fwd != "" {
 			hostHeader = strings.TrimSpace(strings.Split(fwd, ",")[0])
 		}
 	}
-	detectedMode := s.store.DetectNetworkMode(hostHeader)
+	return hostHeader, s.store.DetectNetworkMode(hostHeader)
+}
 
+func (s *Server) buildBootstrapPayloadWithSnapshot(snap config.Snapshot, hostHeader, detectedMode string) map[string]any {
 	payload := map[string]any{
 		"config":         snap.Config,
 		"services":       s.versionServices(snap.Services),
@@ -299,6 +482,12 @@ func (s *Server) buildBootstrapPayload(r *http.Request) map[string]any {
 		payload["wallpaper_versions"] = wpVers
 	}
 	return payload
+}
+
+func (s *Server) buildBootstrapPayload(r *http.Request) map[string]any {
+	snap := s.store.Snapshot()
+	hostHeader, detectedMode := s.requestHostAndMode(r)
+	return s.buildBootstrapPayloadWithSnapshot(snap, hostHeader, detectedMode)
 }
 
 func (s *Server) buildTelemetryPayload() map[string]any {
@@ -400,6 +589,59 @@ func (s *Server) indexTemplate() ([]byte, error) {
 	return s.indexRaw, s.indexErr
 }
 
+func (s *Server) cachedBootstrapData(r *http.Request, raw []byte) ([]byte, string) {
+	snap := s.store.Snapshot()
+	hostHeader, detectedMode := s.requestHostAndMode(r)
+
+	s.assetVerMu.RLock()
+	cacheEnabled := s.assetVerEnabled
+	assetSeq := s.assetVerSeq
+	s.assetVerMu.RUnlock()
+
+	if cacheEnabled {
+		key := bootstrapCacheKey{
+			configVersion: snap.Version,
+			assetSeq:      assetSeq,
+			hostHeader:    hostHeader,
+			detectedMode:  detectedMode,
+			authEnabled:   s.authEnabled(),
+		}
+		s.bootCacheMu.RLock()
+		ent, ok := s.bootCache[key]
+		s.bootCacheMu.RUnlock()
+		if ok {
+			return ent.jsonBytes, ent.etag
+		}
+
+		bootstrapJSON := safeInlineJSON(s.buildBootstrapPayloadWithSnapshot(snap, hostHeader, detectedMode))
+		h := sha256.New()
+		h.Write(raw)
+		h.Write(bootstrapJSON)
+		etag := `W/"` + hex.EncodeToString(h.Sum(nil)[:16]) + `"`
+
+		s.bootCacheMu.Lock()
+		if len(s.bootCache) >= maxBootCacheLen {
+			clear(s.bootCache)
+		} else {
+			for k := range s.bootCache {
+				if k.configVersion != snap.Version || k.assetSeq != assetSeq {
+					delete(s.bootCache, k)
+				}
+			}
+		}
+		s.bootCache[key] = cachedBootstrap{jsonBytes: bootstrapJSON, etag: etag}
+		s.bootCacheMu.Unlock()
+		return bootstrapJSON, etag
+	}
+
+	bootstrapJSON := safeInlineJSON(s.buildBootstrapPayloadWithSnapshot(snap, hostHeader, detectedMode))
+	h := sha256.New()
+	h.Write(raw)
+	h.Write(bootstrapJSON)
+	etag := `W/"` + hex.EncodeToString(h.Sum(nil)[:16]) + `"`
+	return bootstrapJSON, etag
+}
+
 func (s *Server) renderIndexHTML(w http.ResponseWriter, r *http.Request) bool {
 	s.docker.Touch()
 	raw, err := s.indexTemplate()
@@ -407,12 +649,7 @@ func (s *Server) renderIndexHTML(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 
-	bootstrapJSON := safeInlineJSON(s.buildBootstrapPayload(r))
-
-	h := sha256.New()
-	h.Write(raw)
-	h.Write(bootstrapJSON)
-	etag := `W/"` + hex.EncodeToString(h.Sum(nil)[:16]) + `"`
+	bootstrapJSON, etag := s.cachedBootstrapData(r, raw)
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "private, no-cache")

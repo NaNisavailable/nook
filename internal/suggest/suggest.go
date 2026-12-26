@@ -71,6 +71,21 @@ func setCached(key string, items []string) {
 	cache[key] = cacheEntry{items: cp, expires: now.Add(cacheTTL)}
 }
 
+var buildEndpoint = defaultEndpoint
+
+func defaultEndpoint(prov, q string) string {
+	switch prov {
+	case "bing":
+		return "https://api.bing.com/osjson.aspx?query=" + url.QueryEscape(q)
+	case "duckduckgo", "ddg":
+		return "https://duckduckgo.com/ac/?type=list&q=" + url.QueryEscape(q)
+	case "baidu":
+		return "https://suggestion.baidu.com/su?p=3&action=opensearch&wd=" + url.QueryEscape(q)
+	default:
+		return "https://suggestqueries.google.com/complete/search?client=firefox&q=" + url.QueryEscape(q)
+	}
+}
+
 func Fetch(ctx context.Context, query, provider string) []string {
 	q := strings.TrimSpace(query)
 	if q == "" {
@@ -89,17 +104,7 @@ func Fetch(ctx context.Context, query, provider string) []string {
 		return hit
 	}
 
-	var endpoint string
-	switch prov {
-	case "bing":
-		endpoint = "https://api.bing.com/osjson.aspx?query=" + url.QueryEscape(q)
-	case "duckduckgo", "ddg":
-		endpoint = "https://duckduckgo.com/ac/?type=list&q=" + url.QueryEscape(q)
-	case "baidu":
-		endpoint = "https://suggestion.baidu.com/su?p=3&action=opensearch&wd=" + url.QueryEscape(q)
-	default:
-		endpoint = "https://suggestqueries.google.com/complete/search?client=firefox&q=" + url.QueryEscape(q)
-	}
+	endpoint := buildEndpoint(prov, q)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
