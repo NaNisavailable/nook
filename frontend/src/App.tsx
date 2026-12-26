@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Container, Settings } from 'lucide-react';
 import type {
+  BookmarkGroup,
   BootstrapResponse,
   DockerContainer,
   DockerSnapshot,
@@ -8,6 +9,7 @@ import type {
   KomariNodeEntry,
   KomariSnapshot,
   NetworkMode,
+  ServiceGroup,
   TelemetryResponse,
   ThemeId,
 } from './types';
@@ -40,6 +42,9 @@ const preloadSettings = () => { void import('./components/SettingsPopover'); };
 const preloadDocker = () => { void import('./components/DockerDrawer'); };
 
 const EMPTY_KOMARI: Record<string, KomariNodeEntry> = {};
+const EMPTY_CONTAINERS: DockerContainer[] = [];
+const EMPTY_SERVICES: ServiceGroup[] = [];
+const EMPTY_BOOKMARKS: BookmarkGroup[] = [];
 
 function useClock() {
   const [now, setNow] = useState(() => new Date());
@@ -62,6 +67,30 @@ function useClock() {
   ];
   const shortDate = `${now.getMonth() + 1}月${now.getDate()}日 ${weekday}`;
   return { time: `${hh}:${mm}`, shortDate };
+}
+
+function SidebarClock() {
+  const { time, shortDate } = useClock();
+  return (
+    <div className="sidebar-brand">
+      <div className="sidebar-clock mono">{time}</div>
+      <div className="sidebar-date">{shortDate}</div>
+    </div>
+  );
+}
+
+function TopbarClock({ siteName }: { siteName: string }) {
+  const { time, shortDate } = useClock();
+  return (
+    <div className="pill glass-surface time-pill">
+      <img src="/nook-logo.webp" alt="Nook" width={22} height={22} decoding="async" className="brand-logo" />
+      <span className="brand-name">{siteName}</span>
+      <span className="host-pill-divider" />
+      <span className="time-pill-clock mono">{time}</span>
+      <span className="host-pill-divider time-pill-date-sep" />
+      <span className="time-pill-date">{shortDate}</span>
+    </div>
+  );
 }
 
 function fmtPct(v: number | undefined, available: boolean | undefined): string {
@@ -123,7 +152,6 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsMounted, setSettingsMounted] = useState(false);
   const [dockerMounted, setDockerMounted] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
   const [searchStuck, setSearchStuck] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -138,7 +166,6 @@ export function App() {
   const dockerSigRef = useRef('');
   const komariSigRef = useRef('');
   const failCountRef = useRef(0);
-  const { time, shortDate } = useClock();
 
   const applyTheme = useCallback((next: ThemeId) => {
     const normalized = normalizeTheme(next);
@@ -409,7 +436,7 @@ export function App() {
   const showDocker =
     (bootstrap?.config.docker.enabled ?? false) &&
     Boolean(dockerSnap?.available);
-  const containers = showDocker ? dockerSnap?.containers ?? [] : [];
+  const containers = showDocker ? dockerSnap?.containers ?? EMPTY_CONTAINERS : EMPTY_CONTAINERS;
   const containersByName = useMemo(() => {
     const map = new Map<string, DockerContainer>();
     for (const c of containers) {
@@ -425,8 +452,8 @@ export function App() {
   const openInNewTab = bootstrap?.config.search.open_in_new_tab ?? true;
   const defaultProvider = bootstrap?.config.search.default_provider ?? 'google';
   const suggestionsEnabled = bootstrap?.config.search.suggestions ?? true;
-  const services = bootstrap?.services ?? [];
-  const bookmarks = bootstrap?.bookmarks ?? [];
+  const services = bootstrap?.services ?? EMPTY_SERVICES;
+  const bookmarks = bootstrap?.bookmarks ?? EMPTY_BOOKMARKS;
   const komariNodes = komariSnap?.nodes ?? EMPTY_KOMARI;
 
   const dockerHasStopped = Boolean(dockerSnap?.available && dockerSnap.running < dockerSnap.total);
@@ -442,8 +469,6 @@ export function App() {
       defaultProvider={defaultProvider}
       openInNewTab={openInNewTab}
       suggestionsEnabled={suggestionsEnabled}
-      query={searchQuery}
-      onQueryChange={setSearchQuery}
       onOpenDocker={handleOpenDocker}
       inputRef={searchInputRef}
     />
@@ -528,6 +553,7 @@ export function App() {
             isManualMode={manualMode !== null}
             onNetworkModeChange={setNetworkMode}
             authEnabled={bootstrap?.auth_enabled}
+            wallpaperVersions={bootstrap?.wallpaper_versions}
           />
         </Suspense>
       ) : (
@@ -616,10 +642,7 @@ export function App() {
       {theme === 'sidebar' ? (
         <div className="app-shell sidebar-shell">
           <aside className="app-sidebar glass-surface" aria-label="导航侧栏">
-            <div className="sidebar-brand">
-              <div className="sidebar-clock mono">{time}</div>
-              <div className="sidebar-date">{shortDate}</div>
-            </div>
+            <SidebarClock />
 
             {prefs.showHostStats && (
               <div
@@ -698,14 +721,7 @@ export function App() {
         <div className="app-shell">
           <header className="topbar">
             <div className="topbar-left">
-              <div className="pill glass-surface time-pill">
-                <img src="/nook-logo.webp" alt="Nook" width={22} height={22} decoding="async" className="brand-logo" />
-                <span className="brand-name">{siteName}</span>
-                <span className="host-pill-divider" />
-                <span className="time-pill-clock mono">{time}</span>
-                <span className="host-pill-divider time-pill-date-sep" />
-                <span className="time-pill-date">{shortDate}</span>
-              </div>
+              <TopbarClock siteName={siteName} />
 
               {theme !== 'desk' && prefs.showHostStats && (
                 <div

@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { Check, Settings, X } from 'lucide-react';
 import type { NetworkMode, ThemeId } from '../types';
-import type { UiPrefs } from '../lib/prefs';
+import { resolveWallpaperUrl, type UiPrefs } from '../lib/prefs';
 import { THEMES, WALLPAPER_PRESETS, type WireframeId } from '../lib/themes';
 
 
@@ -17,6 +17,7 @@ interface SettingsPopoverProps {
   isManualMode: boolean;
   onNetworkModeChange: (mode: NetworkMode) => void;
   authEnabled?: boolean;
+  wallpaperVersions?: Record<string, string>;
 }
 
 function ThemeWireframe({ id }: { id: WireframeId }) {
@@ -147,6 +148,7 @@ export const SettingsPopover = memo(function SettingsPopover({
   isManualMode,
   onNetworkModeChange,
   authEnabled,
+  wallpaperVersions,
 }: SettingsPopoverProps) {
   const [urlDraft, setUrlDraft] = useState(prefs.scenicWallpaper);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -335,8 +337,11 @@ export const SettingsPopover = memo(function SettingsPopover({
             <div className="theme-grid">
               {THEMES.map((t) => {
                 const active = t.id === theme;
-                const rawBg = t.id === 'scenic' ? prefs.scenicWallpaper : t.wallpaper;
-                const bgUrl = rawBg ? rawBg.replace(/['"\\()]/g, '') : undefined;
+                const bgUrl = t.id === 'scenic'
+                  ? resolveWallpaperUrl(prefs.scenicWallpaper, wallpaperVersions)
+                  : t.wallpaper
+                    ? t.wallpaper.replace(/['"\\()]/g, '')
+                    : undefined;
                 return (
                   <button
                     key={t.id}

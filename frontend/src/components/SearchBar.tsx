@@ -45,8 +45,6 @@ interface SearchBarProps {
   defaultProvider: SearchProviderId;
   openInNewTab: boolean;
   suggestionsEnabled: boolean;
-  query: string;
-  onQueryChange: (value: string) => void;
   onOpenDocker: (initialQuery?: string) => void;
   inputRef: React.RefObject<HTMLInputElement | null>;
 }
@@ -82,11 +80,10 @@ export const SearchBar = memo(function SearchBar({
   defaultProvider,
   openInNewTab,
   suggestionsEnabled,
-  query,
-  onQueryChange,
   onOpenDocker,
   inputRef,
 }: SearchBarProps) {
+  const [query, setQuery] = useState('');
   const [providerId, setProviderId] = useState<SearchProviderId>(() => readSavedProvider(defaultProvider));
   const [focused, setFocused] = useState(false);
   const [engineOpen, setEngineOpen] = useState(false);
@@ -142,7 +139,7 @@ export const SearchBar = memo(function SearchBar({
     } else {
       window.location.href = url;
     }
-    onQueryChange('');
+    setQuery('');
     setFocused(false);
     inputRef.current?.blur();
   };
@@ -226,7 +223,7 @@ export const SearchBar = memo(function SearchBar({
               : formatDockerState(c.state),
             state: c.state,
             action: () => {
-              onQueryChange('');
+              setQuery('');
               setFocused(false);
               inputRef.current?.blur();
               onOpenDocker(c.name);
@@ -259,7 +256,7 @@ export const SearchBar = memo(function SearchBar({
     });
 
     return list;
-  }, [parsed, services, bookmarks, containers, dockerStatsFresh, suggestions, mode, openInNewTab, onOpenDocker, onQueryChange, inputRef]);
+  }, [parsed, services, bookmarks, containers, dockerStatsFresh, suggestions, mode, openInNewTab, onOpenDocker, inputRef]);
 
   useEffect(() => {
     setActiveIdx(0);
@@ -331,7 +328,7 @@ export const SearchBar = memo(function SearchBar({
           aria-autocomplete="list"
           value={query}
           onFocus={() => setFocused(true)}
-          onChange={(e) => onQueryChange(e.target.value)}
+          onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') {
               e.preventDefault();
@@ -360,7 +357,7 @@ export const SearchBar = memo(function SearchBar({
             className="search-clear-btn"
             aria-label="清除搜索"
             onClick={() => {
-              onQueryChange('');
+              setQuery('');
               inputRef.current?.focus({ preventScroll: true });
             }}
           >

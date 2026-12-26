@@ -59,6 +59,18 @@ export function savePrefs(prefs: UiPrefs): void {
   }
 }
 
+export function resolveWallpaperUrl(rawUrl: string, wallpaperVersions?: Record<string, string>): string {
+  const safeUrl = sanitizeWallpaperUrl(rawUrl || DEFAULT_SCENIC_WALLPAPER);
+  let versionKey = safeUrl;
+  try {
+    versionKey = decodeURIComponent(safeUrl);
+  } catch {
+    // Keep the original URL when it contains malformed percent-encoding.
+  }
+  const wpVer = wallpaperVersions?.[versionKey];
+  return wpVer && !safeUrl.includes('?') ? `${safeUrl}?v=${wpVer}` : safeUrl;
+}
+
 export function applyPrefsToDocument(prefs: UiPrefs, wallpaperVersions?: Record<string, string>): void {
   const root = document.documentElement;
   if (prefs.showTitle) {
@@ -76,15 +88,7 @@ export function applyPrefsToDocument(prefs: UiPrefs, wallpaperVersions?: Record<
   } else {
     root.setAttribute('data-hide-host', '1');
   }
-  const safeUrl = sanitizeWallpaperUrl(prefs.scenicWallpaper || DEFAULT_SCENIC_WALLPAPER);
-  let versionKey = safeUrl;
-  try {
-    versionKey = decodeURIComponent(safeUrl);
-  } catch {
-    // Keep the original URL when it contains malformed percent-encoding.
-  }
-  const wpVer = wallpaperVersions?.[versionKey];
-  const finalUrl = wpVer && !safeUrl.includes('?') ? `${safeUrl}?v=${wpVer}` : safeUrl;
+  const finalUrl = resolveWallpaperUrl(prefs.scenicWallpaper, wallpaperVersions);
   root.style.setProperty('--custom-wallpaper', `url('${finalUrl}')`);
   root.setAttribute('data-scenic-glass', prefs.scenicGlass === 'dark' ? 'dark' : 'light');
 }

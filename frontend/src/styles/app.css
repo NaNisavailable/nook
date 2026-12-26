@@ -234,9 +234,7 @@ button.pill:active {
   margin-left: calc(-1 * var(--shell-px));
   margin-right: calc(-1 * var(--shell-px));
   padding: 0.5rem var(--shell-px);
-  background: color-mix(in srgb, var(--bg-base) 88%, transparent);
-  backdrop-filter: blur(20px) saturate(150%);
-  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  background: color-mix(in srgb, var(--bg-base) 96%, transparent);
   border-bottom: 1px solid var(--border);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
 }
@@ -250,13 +248,24 @@ button.pill:active {
 }
 
 :root[data-theme='scenic'] .search-row.is-stuck {
+  background: transparent;
+  border-bottom-color: transparent;
+}
+
+:root[data-theme='scenic'] .search-row.is-stuck::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
   background: rgba(248, 250, 252, 0.78);
-  border-bottom-color: rgba(15, 32, 52, 0.08);
+  border-bottom: 1px solid rgba(15, 32, 52, 0.08);
   backdrop-filter: blur(var(--surface-blur)) saturate(125%);
   -webkit-backdrop-filter: blur(var(--surface-blur)) saturate(125%);
 }
 
-:root[data-theme='scenic'][data-scenic-glass='dark'] .search-row.is-stuck {
+:root[data-theme='scenic'][data-scenic-glass='dark'] .search-row.is-stuck::before {
   background: rgba(12, 24, 36, 0.62);
   border-bottom-color: rgba(255, 255, 255, 0.14);
 }
@@ -422,8 +431,6 @@ button.pill:active {
   border: 1px solid var(--border);
   border-radius: 14px;
   box-shadow: var(--shadow-popover);
-  backdrop-filter: blur(22px) saturate(150%);
-  -webkit-backdrop-filter: blur(22px) saturate(150%);
   padding: 0.4rem;
   max-height: 360px;
   overflow-y: auto;
@@ -440,8 +447,6 @@ button.pill:active {
   border: 1px solid var(--border);
   border-radius: 12px;
   box-shadow: var(--shadow-popover);
-  backdrop-filter: blur(22px) saturate(150%);
-  -webkit-backdrop-filter: blur(22px) saturate(150%);
   padding: 0.35rem;
   transform-origin: top left;
   opacity: 0;
@@ -1301,8 +1306,8 @@ main {
   background: rgba(10, 22, 34, 0.56);
   border: 1px solid rgba(255, 255, 255, 0.18);
   box-shadow: 0 6px 24px rgba(4, 10, 18, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.10);
-  backdrop-filter: blur(20px) saturate(150%);
-  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  backdrop-filter: blur(var(--surface-blur)) saturate(150%);
+  -webkit-backdrop-filter: blur(var(--surface-blur)) saturate(150%);
 }
 
 :root[data-theme='scenic'][data-scenic-glass='dark'] .search-bar:focus-within {
@@ -1327,6 +1332,14 @@ main {
 :root[data-theme='scenic'][data-hide-title='1'][data-hide-desc='1'] .service-group-section:not(.service-group-vps) {
   backdrop-filter: blur(var(--surface-blur)) saturate(125%);
   -webkit-backdrop-filter: blur(var(--surface-blur)) saturate(125%);
+}
+
+:root[data-theme='scenic'] .search-dropdown,
+:root[data-theme='scenic'] .engine-popover,
+:root[data-theme='scenic'] .theme-popover,
+:root[data-theme='scenic'] .drawer-panel {
+  backdrop-filter: blur(var(--surface-blur)) saturate(135%);
+  -webkit-backdrop-filter: blur(var(--surface-blur)) saturate(135%);
 }
 
 :root[data-theme='scenic']:not([data-scenic-glass='dark']) ::selection {
@@ -1675,8 +1688,6 @@ main {
   border: 1px solid var(--border);
   border-radius: 16px;
   box-shadow: var(--shadow-popover);
-  backdrop-filter: blur(24px) saturate(150%);
-  -webkit-backdrop-filter: blur(24px) saturate(150%);
   padding: 0.75rem;
   transform-origin: top right;
   opacity: 0;
@@ -2334,8 +2345,6 @@ main {
   background: var(--surface-elevated);
   border-left: 1px solid var(--border);
   box-shadow: var(--shadow-popover);
-  backdrop-filter: blur(24px) saturate(150%);
-  -webkit-backdrop-filter: blur(24px) saturate(150%);
   display: flex;
   flex-direction: column;
   visibility: hidden;
@@ -2917,20 +2926,24 @@ main {
 
   :root[data-theme='scenic'] .glass-surface,
   :root[data-theme='scenic'] .search-bar,
-  :root[data-theme='scenic'] .search-row.is-stuck,
+  :root[data-theme='scenic'] .search-row.is-stuck::before,
   :root[data-theme='scenic'] .category-nav-pill,
+  :root[data-theme='scenic'] .search-dropdown,
+  :root[data-theme='scenic'] .engine-popover,
+  :root[data-theme='scenic'] .theme-popover,
+  :root[data-theme='scenic'] .drawer-panel,
   :root[data-theme='scenic'][data-hide-title='1'][data-hide-desc='1'] .service-group-section:not(.service-group-vps) {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
 
   :root[data-theme='scenic']:not([data-scenic-glass='dark']) .search-bar,
-  :root[data-theme='scenic']:not([data-scenic-glass='dark']) .search-row.is-stuck {
+  :root[data-theme='scenic']:not([data-scenic-glass='dark']) .search-row.is-stuck::before {
     background: rgba(255, 255, 255, 0.94);
   }
 
   :root[data-theme='scenic'][data-scenic-glass='dark'] .search-bar,
-  :root[data-theme='scenic'][data-scenic-glass='dark'] .search-row.is-stuck {
+  :root[data-theme='scenic'][data-scenic-glass='dark'] .search-row.is-stuck::before {
     background: rgba(16, 30, 44, 0.94);
   }
 }

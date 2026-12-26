@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyPrefsToDocument, DEFAULT_PREFS } from './prefs.ts';
+import { applyPrefsToDocument, DEFAULT_PREFS, resolveWallpaperUrl } from './prefs.ts';
 import { normalizeTheme } from './themes.ts';
 
 function withWallpaperStyle(run: (getValue: () => string) => void): void {
@@ -61,4 +61,12 @@ test('applyPrefsToDocument falls back to the original key for malformed URL enco
     );
     assert.equal(getWallpaper(), "url('/custom-wallpapers/bad%ZZ name.jpg?v=456')");
   });
+});
+
+test('resolveWallpaperUrl versions local paths without duplicating query strings', () => {
+  const versions = { '/custom-wallpapers/bg.webp': '999' };
+  assert.equal(resolveWallpaperUrl('/custom-wallpapers/bg.webp', versions), '/custom-wallpapers/bg.webp?v=999');
+  assert.equal(resolveWallpaperUrl('/custom-wallpapers/bg.webp?v=1', versions), '/custom-wallpapers/bg.webp?v=1');
+  assert.equal(resolveWallpaperUrl('https://example.com/a.webp', versions), 'https://example.com/a.webp');
+  assert.equal(resolveWallpaperUrl('', versions), '/wallpapers/auckland-sunny.webp');
 });
