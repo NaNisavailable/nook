@@ -682,6 +682,29 @@ main {
   }
 }
 
+.service-icon-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.service-icon-dot {
+  display: none;
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--status-ok);
+  box-shadow: 0 0 0 2px var(--dot-ring, var(--surface));
+  pointer-events: none;
+}
+
+.service-icon-dot.err {
+  background: var(--status-err);
+}
+
 .service-icon-box {
   width: 36px;
   height: 36px;
@@ -2673,10 +2696,14 @@ main {
   .topbar .host-status-pill {
     order: 3;
     flex: 1 0 100%;
-    justify-content: space-between;
+    gap: 0.44rem;
     min-height: 34px;
     padding: 0 0.75rem;
     font-size: 0.74rem;
+  }
+
+  .topbar .host-status-pill .host-pill-stats {
+    margin-left: auto;
   }
 
   .topbar .host-status-pill .host-pill-divider {
@@ -2744,16 +2771,26 @@ main {
     font-size: 0.7rem;
   }
 
-  :where(:root:not([data-hide-title='1'])) .service-card .service-badge-mode:not(.is-fallback) {
+  :root:not([data-hide-title='1'][data-hide-desc='1']) .service-icon-dot {
+    display: block;
+  }
+
+  :root:not([data-hide-title='1'][data-hide-desc='1']) .service-card .service-meta .status-dot {
     display: none;
   }
 
-  :where(:root:not([data-hide-title='1'])) .service-card .service-meta {
-    position: absolute;
-    top: 6px;
-    right: 6px;
+  :where(:root:not([data-hide-title='1'][data-hide-desc='1'])) .service-card .service-badge-mode:not(.is-fallback) {
+    display: none;
+  }
+
+  :where(:root:not([data-hide-title='1'][data-hide-desc='1'])) .service-card .service-meta {
+    position: static;
+    align-self: center;
     padding: 0;
-    pointer-events: none;
+  }
+
+  :where(:root:not([data-hide-title='1'][data-hide-desc='1'])) .service-card .service-meta:not(:has(.is-fallback)) {
+    display: none;
   }
 
   :root[data-theme='desk']:not([data-hide-title='1']) .service-card {

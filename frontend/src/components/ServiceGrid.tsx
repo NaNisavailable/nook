@@ -27,31 +27,46 @@ function parsePct(pctStr?: string): number {
   return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0;
 }
 
-function ServiceIcon({ src, eager }: { src?: string; eager?: boolean }) {
+function ServiceIcon({
+  src,
+  eager,
+  status,
+  statusTitle,
+}: {
+  src?: string;
+  eager?: boolean;
+  status?: 'ok' | 'err';
+  statusTitle?: string;
+}) {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     setFailed(false);
   }, [src]);
 
-  if (!src || failed) {
-    return (
-      <span className="service-icon-box" aria-hidden="true">
-        <Globe size={18} style={{ color: 'var(--ink-2)' }} />
-      </span>
-    );
-  }
   return (
-    <span className="service-icon-box" aria-hidden="true">
-      <img
-        src={src}
-        alt=""
-        width={36}
-        height={36}
-        decoding="async"
-        loading={eager ? 'eager' : 'lazy'}
-        onError={() => setFailed(true)}
-      />
+    <span className="service-icon-wrap">
+      <span className="service-icon-box" aria-hidden="true">
+        {!src || failed ? (
+          <Globe size={18} style={{ color: 'var(--ink-2)' }} />
+        ) : (
+          <img
+            src={src}
+            alt=""
+            width={36}
+            height={36}
+            decoding="async"
+            loading={eager ? 'eager' : 'lazy'}
+            onError={() => setFailed(true)}
+          />
+        )}
+      </span>
+      {status && (
+        <span
+          className={`service-icon-dot${status === 'err' ? ' err' : ''}`}
+          title={statusTitle}
+        />
+      )}
     </span>
   );
 }
@@ -220,6 +235,13 @@ export const ServiceGrid = memo(function ServiceGrid({
                       ? containersByName.get(item.container.toLowerCase())
                       : undefined;
                     const isRunning = container?.state === 'running';
+                    const containerTitle = container
+                      ? isRunning
+                        ? dockerStatsFresh
+                          ? `${container.name}: CPU ${Number.isFinite(container.cpu_pct) ? container.cpu_pct.toFixed(1) : '--'}% · ${Math.round(container.mem_mb)}MB`
+                          : `${container.name}: ${formatDockerStatus(container.status)}`
+                        : `${container.name}: ${formatDockerStatus(container.status)}`
+                      : undefined;
 
                     return (
                       <a
@@ -232,7 +254,12 @@ export const ServiceGrid = memo(function ServiceGrid({
                         data-tooltip={item.name}
                         title={`${item.name}${item.description ? ` — ${item.description}` : ''} (${formatShortHost(url)})`}
                       >
-                        <ServiceIcon src={item.icon} eager={eagerGroup && itemIdx < 12} />
+                        <ServiceIcon
+                          src={item.icon}
+                          eager={eagerGroup && itemIdx < 12}
+                          status={container ? (isRunning ? 'ok' : 'err') : undefined}
+                          statusTitle={containerTitle}
+                        />
                         <div className="service-body">
                           <div className="service-title-row">
                             <span className="service-title">{item.name}</span>
@@ -247,13 +274,7 @@ export const ServiceGrid = memo(function ServiceGrid({
                           {container ? (
                             <span
                               className={`status-dot${isRunning ? '' : ' err'}`}
-                              title={
-                                isRunning
-                                  ? dockerStatsFresh
-                                    ? `${container.name}: CPU ${Number.isFinite(container.cpu_pct) ? container.cpu_pct.toFixed(1) : '--'}% · ${Math.round(container.mem_mb)}MB`
-                                    : `${container.name}: ${formatDockerStatus(container.status)}`
-                                  : `${container.name}: ${formatDockerStatus(container.status)}`
-                              }
+                              title={containerTitle}
                             />
                           ) : null}
                         </span>

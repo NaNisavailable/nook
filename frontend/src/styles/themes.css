@@ -245,6 +245,7 @@
   --radius-card: 18px;
   --radius-icon: 12px;
   --backdrop-scrim: rgba(16, 42, 62, 0.26);
+  --dot-ring: rgba(246, 250, 253, 0.94);
 }
 
 :root[data-theme='scenic'][data-scenic-glass='dark'] {
@@ -275,6 +276,7 @@
   --icon-bg: rgba(255, 255, 255, 0.14);
   --track-bg: rgba(255, 255, 255, 0.18);
   --backdrop-scrim: rgba(6, 16, 26, 0.48);
+  --dot-ring: rgba(20, 36, 50, 0.94);
 }
 
 /* 7. 波普积木 (Neo-Brutalist Pop Poster — Cream + Bold Ink + Mustard) */
